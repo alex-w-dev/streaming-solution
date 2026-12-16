@@ -1,0 +1,32 @@
+# Опциональный restreamer рядом с лендингом.
+# Лендинг остаётся на nginx:80; UI restreamer — только localhost:8080.
+# RTMP публикация: rtmp://<IP>:1935/live
+#
+# Запуск на VM:
+#   cd /opt/streaming-solution/packages/landing/deploy
+#   docker compose -f docker-compose.restreamer.yml up -d
+#
+# Затем в nginx-landing.conf раскомментируйте upstream/location /restreamer/
+# и выполните: nginx -t && systemctl reload nginx
+
+services:
+  restreamer:
+    image: datarhei/restreamer:latest
+    container_name: restreamer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "1935:1935"
+      - "1935:1935/udp"
+      - "8181:8181" # HLS/edge (при необходимости)
+    volumes:
+      - restreamer-config:/core/config
+      - restreamer-data:/core/data
+    environment:
+      - CORE_API_ADDRESS=0.0.0.0:8080
+      - CORE_ADDRESS=0.0.0.0:8080
+      - CORE_RTMP_ADDRESS=0.0.0.0:1935
+
+volumes:
+  restreamer-config:
+  restreamer-data:

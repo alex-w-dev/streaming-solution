@@ -1,0 +1,16 @@
+[Unit]
+Description=Streaming Solution landing (FastAPI)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/streaming-solution/packages/landing
+Environment=PATH=/opt/streaming-solution/packages/landing/.venv/bin
+ExecStart=/opt/streaming-solution/packages/landing/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
