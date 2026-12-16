@@ -3,6 +3,7 @@ dist
 
 tank-icons
 tmp/
+.streaming-data/
 
 # Python
 __pycache__/

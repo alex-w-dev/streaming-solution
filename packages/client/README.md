@@ -1,5 +1,12 @@
 # React + TypeScript + Vite
 
+## Панель трансляции
+
+`pnpm --filter @streaming/client dev` запускает клиент на `http://localhost:5173/stream`.
+Vite проксирует `/api/streaming` на `http://127.0.0.1:3000`.
+
+`pnpm --filter @streaming/client test:stream` проверяет основной сценарий в headless Chromium с мок-API. Нужен уже установленный Chrome, Edge или Chromium (для нестандартного пути задайте `CHROME_PATH`); порты `3000` и `5173` должны быть свободны.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

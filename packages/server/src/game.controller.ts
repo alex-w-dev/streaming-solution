@@ -37,4 +37,3 @@ export class GameController {
     return { level: this.gameService.getBotLevel() };
   }
 }
-

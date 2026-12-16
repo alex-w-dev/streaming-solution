@@ -17,7 +17,13 @@ import { OnModuleInit, OnModuleDestroy } from '@nestjs/common';
     origin: '*',
   },
 })
-export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy {
+export class WsGateway
+  implements
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleInit,
+    OnModuleDestroy
+{
   @WebSocketServer()
   server: Server;
 

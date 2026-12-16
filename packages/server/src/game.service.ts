@@ -144,15 +144,7 @@ export class GameService implements OnModuleInit {
     const fireRate = tankData.damage_per_minute / tankData.damage1 / 60; // выстрелов в секунду
     // Конвертируем км/ч в единицы/сек: если 1000 единиц = 1 км, то 1 км/ч = 1000/3600 единиц/сек = 1/3.6 единиц/сек
     // Используем прямую конвертацию для сохранения пропорций между танками
-    const speedKmh = tankData.speed_forward_kmh;
-    const speed = speedKmh / 3.6; // единиц в секунду
-
-    // Логирование для отладки (можно убрать позже)
-    if (this.gameState.tanks.length < 5) {
-      console.log(
-        `Spawned tank: ${tankData.name}, speed: ${speedKmh} km/h = ${speed.toFixed(2)} units/sec`,
-      );
-    }
+    const speed = tankData.speed_forward_kmh / 3.6; // единиц в секунду
 
     // Выбираем случайную полосу (0-19, где 0 - самая дальняя, 19 - самая близкая)
     const lane = Math.floor(Math.random() * 20);
@@ -180,9 +172,6 @@ export class GameService implements OnModuleInit {
     };
 
     this.gameState.tanks.push(gameTank);
-    console.log(
-      `Spawned ${side} tank: ${tankData.name} (tier ${tankData.tier}) at lane ${lane}`,
-    );
     return true;
   }
 

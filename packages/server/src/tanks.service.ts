@@ -74,15 +74,11 @@ export class TanksService {
       return null;
     }
     // Фильтруем танки по уровню (tier)
-    const tanksByLevel = this.tanks.filter(
-      (tank) => tank.tier === level,
-    );
+    const tanksByLevel = this.tanks.filter((tank) => tank.tier === level);
     if (tanksByLevel.length === 0) {
       return null;
     }
     // Возвращаем случайный танк указанного уровня
-    return tanksByLevel[
-      Math.floor(Math.random() * tanksByLevel.length)
-    ];
+    return tanksByLevel[Math.floor(Math.random() * tanksByLevel.length)];
   }
 }

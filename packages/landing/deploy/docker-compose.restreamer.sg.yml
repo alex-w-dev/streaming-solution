@@ -1,0 +1,6 @@
+# Дополнение к docker-compose.restreamer.yml для сингапурского узла.
+services:
+  restreamer:
+    environment:
+      CORE_ADDRESS: "10.77.42.2:8080"
+      CORE_RTMP_ADDRESS: "10.77.42.2:1935"

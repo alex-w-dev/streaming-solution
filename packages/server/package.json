@@ -27,6 +27,7 @@
     "@nestjs/websockets": "^11.0.1",
     "@streaming/shared": "workspace:*",
     "axios": "^1.13.2",
+    "obs-websocket-js": "^5.0.8",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.1"

@@ -39,11 +39,6 @@ install -m 644 "$APP/deploy/nginx-landing.conf" /etc/nginx/sites-available/landi
 rm -f /etc/nginx/sites-enabled/default
 ln -sfn /etc/nginx/sites-available/landing /etc/nginx/sites-enabled/landing
 
-# Порты под будущий restreamer
-ufw allow 1935/tcp || true
-ufw allow 1935/udp || true
-ufw allow 8181/tcp || true
-
 nginx -t
 systemctl daemon-reload
 systemctl enable --now landing

@@ -1,31 +1,32 @@
-# Опциональный restreamer рядом с лендингом.
-# Лендинг остаётся на nginx:80; UI restreamer — только localhost:8080.
-# RTMP публикация: rtmp://<IP>:1935/live
-#
-# Запуск на VM:
-#   cd /opt/streaming-solution/packages/landing/deploy
-#   docker compose -f docker-compose.restreamer.yml up -d
-#
-# Затем в nginx-landing.conf раскомментируйте upstream/location /restreamer/
-# и выполните: nginx -t && systemctl reload nginx
+# FirstVDS: API/UI и RTMP слушают только адрес wg-streaming.
+# Для SG используйте также docker-compose.restreamer.sg.yml.
+# Документация: https://docs.datarhei.com/core/configuration/rtmp
+# и https://docs.datarhei.com/core/configuration/api
 
 services:
   restreamer:
-    image: datarhei/restreamer:latest
-    container_name: restreamer
+    image: datarhei/restreamer:2.12.0@sha256:813acc9d41d2953b1e7fbb5b281f9a1f68d07fef4e1b30e34472b12d3db9426a
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8080:8080"
-      - "1935:1935"
-      - "1935:1935/udp"
-      - "8181:8181" # HLS/edge (при необходимости)
+    network_mode: host
+    env_file:
+      - /etc/restreamer-streaming/api.env
     volumes:
       - restreamer-config:/core/config
       - restreamer-data:/core/data
     environment:
-      - CORE_API_ADDRESS=0.0.0.0:8080
-      - CORE_ADDRESS=0.0.0.0:8080
-      - CORE_RTMP_ADDRESS=0.0.0.0:1935
+      CORE_ADDRESS: "10.77.42.1:8080"
+      CORE_API_ACCESS_HTTP_ALLOW: "10.77.42.0/24"
+      CORE_API_AUTH_ENABLE: "true"
+      CORE_API_AUTH_DISABLE_LOCALHOST: "false"
+      CORE_RTMP_ENABLE: "true"
+      CORE_RTMP_ENABLE_TLS: "false"
+      CORE_RTMP_ADDRESS: "10.77.42.1:1935"
+      CORE_RTMP_APP: "/live"
+      CORE_SRT_ENABLE: "false"
+      CORE_TLS_ENABLE: "false"
+      CORE_TLS_AUTO: "false"
+    logging:
+      driver: "none"
 
 volumes:
   restreamer-config:

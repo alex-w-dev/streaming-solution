@@ -9,6 +9,3 @@ describe('getTanksLevelsForBot', () => {
     expect(result.every((level) => level > 0 && level < 12)).toBe(true);
   });
 });
-
-
-
