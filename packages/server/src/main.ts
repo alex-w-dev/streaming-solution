@@ -1,6 +1,11 @@
 import { NestFactory } from '@nestjs/core';
+import { setDefaultResultOrder } from 'node:dns';
+import { setDefaultAutoSelectFamily } from 'node:net';
 import { join } from 'node:path';
 import { AppModule } from './app.module';
+
+setDefaultResultOrder('ipv4first');
+setDefaultAutoSelectFamily(false);
 
 async function bootstrap() {
   try {

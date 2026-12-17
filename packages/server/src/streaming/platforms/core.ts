@@ -228,17 +228,23 @@ export async function request<T>(
   url: URL | string,
   init?: RequestInit,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(12_000);
-  const signal = init?.signal
-    ? AbortSignal.any([timeout, init.signal])
-    : timeout;
   const label = `${labels[platform]}: ${operation}`;
-  let response: Response;
-  try {
-    response = await fetch(url, { ...init, signal, redirect: 'error' });
-  } catch {
-    throw new PlatformError(`${label} — нет ответа от API`);
+  let response: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const timeout = AbortSignal.timeout(12_000);
+    const signal = init?.signal
+      ? AbortSignal.any([timeout, init.signal])
+      : timeout;
+    try {
+      response = await fetch(url, { ...init, signal, redirect: 'error' });
+      break;
+    } catch {
+      if (attempt === 1 || init?.signal?.aborted)
+        throw new PlatformError(`${label} — нет ответа от API`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
   }
+  if (!response) throw new PlatformError(`${label} — нет ответа от API`);
   if (response.status === 204) return undefined as T;
   const data: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {

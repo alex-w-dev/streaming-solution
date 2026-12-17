@@ -87,6 +87,7 @@ jest.mock('./youtube-studio', () => ({
   YoutubeStudio: class {
     login = jest.fn().mockResolvedValue(undefined);
     configure = jest.fn().mockResolvedValue(undefined);
+    ready = jest.fn().mockResolvedValue(false);
   },
 }));
 
@@ -209,7 +210,7 @@ describe('StreamingService', () => {
       service.start({ ...draft, destinations: ['youtube'] }),
     ).rejects.toThrow('На YouTube ещё нет подготовленного эфира');
     await service.prepare({ ...draft, destinations: ['youtube'] });
-    await service.confirmYoutubeVertical();
+    service.markYoutubeVerticalReady();
     await service.start({ ...draft, destinations: ['youtube'] });
     expect(platforms.prepare).toHaveBeenCalledWith(
       'youtube',
@@ -232,7 +233,7 @@ describe('StreamingService', () => {
     const { relays, obs } = dependencies(service);
     configure(service);
     await service.prepare(draft);
-    await service.confirmYoutubeVertical();
+    service.markYoutubeVerticalReady();
     expect(await service.start(draft)).toMatchObject({ phase: 'live' });
     expect(relays.first.start.mock.calls.map((call) => call.slice(1))).toEqual(
       expect.arrayContaining([
@@ -259,7 +260,7 @@ describe('StreamingService', () => {
     const { relays, obs } = dependencies(service);
     configure(service);
     await service.prepare(draft);
-    await service.confirmYoutubeVertical();
+    service.markYoutubeVerticalReady();
     relays.singapore.check.mockRejectedValueOnce(
       new Error('Сингапур недоступен'),
     );
@@ -272,7 +273,7 @@ describe('StreamingService', () => {
     expect((await service.stop()).phase).toBe('idle');
   });
 
-  it('starts YouTube when a prepared broadcast already exists', async () => {
+  it('blocks YouTube start until Dual Stream vertical Encoder is confirmed', async () => {
     const service = new StreamingService();
     const platforms = fakePlatforms(service);
     configure(service);
@@ -293,7 +294,50 @@ describe('StreamingService', () => {
         : { exists: false, needsCreate: false, canStart: true },
     );
     expect(await service.status()).toMatchObject({
-      readiness: { youtube: { exists: true, canStart: true } },
+      readiness: {
+        youtube: {
+          exists: true,
+          canStart: false,
+          message:
+            'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+        },
+      },
+    });
+    await expect(
+      service.start({ ...draft, destinations: ['youtube'], platform: 'youtube' }),
+    ).rejects.toThrow(
+      'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+    );
+
+    const studio = (
+      service as unknown as {
+        studio: { configure: jest.Mock; ready: jest.Mock; login: jest.Mock };
+      }
+    ).studio;
+    await service.prepare({ ...draft, destinations: ['youtube'] });
+    expect(studio.configure).not.toHaveBeenCalled();
+    expect(studio.ready).not.toHaveBeenCalled();
+    expect(studio.login).not.toHaveBeenCalled();
+    expect(await service.status()).toMatchObject({
+      prepared: { youtubeStudio: false },
+      readiness: {
+        youtube: {
+          canStart: false,
+          message:
+            'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+        },
+      },
+    });
+    await expect(
+      service.start({ ...draft, destinations: ['youtube'], platform: 'youtube' }),
+    ).rejects.toThrow(
+      'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+    );
+
+    service.markYoutubeVerticalReady();
+    expect(await service.status()).toMatchObject({
+      prepared: { youtubeStudio: true },
+      readiness: { youtube: { canStart: true } },
     });
     await expect(
       service.start({ ...draft, destinations: ['youtube'], platform: 'youtube' }),
@@ -301,11 +345,31 @@ describe('StreamingService', () => {
     await service.stop();
   });
 
+  it('clears a leftover YouTube API timeout after a later inspect succeeds', async () => {
+    const service = new StreamingService();
+    const platforms = fakePlatforms(service);
+    configure(service);
+    (
+      service as unknown as {
+        saveAccount(platform: string, patch: { accessToken: string }): void;
+      }
+    ).saveAccount('youtube', { accessToken: 'test-token' });
+    platforms.prepare.mockRejectedValueOnce(
+      new Error('YouTube: проверка эфира — нет ответа от API'),
+    );
+    await service.prepare({ ...draft, destinations: ['youtube'] });
+    const status = await service.status();
+    expect(status.prepared).toBeNull();
+    expect(status.readiness.youtube.message).toBe(
+      'На YouTube ещё нет подготовленного эфира',
+    );
+  });
+
   it('retries unfinished teardown after restarting the backend', async () => {
     const service = new StreamingService();
     configure(service);
     await service.prepare(draft);
-    await service.confirmYoutubeVertical();
+    service.markYoutubeVerticalReady();
     await service.start(draft);
     dependencies(service).relays.singapore.stop.mockRejectedValueOnce(
       new Error('Lost link'),

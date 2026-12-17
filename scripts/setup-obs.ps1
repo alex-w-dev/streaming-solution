@@ -66,7 +66,13 @@ $profileRoot = Join-Path $obsRoot "basic\profiles\$profile"
 $basicPath = Join-Path $profileRoot 'basic.ini'
 $servicePath = Join-Path $profileRoot 'service.json'
 $aitumPath = Join-Path $profileRoot 'aitum.json'
+$streamEncoderPath = Join-Path $profileRoot 'streamEncoder.json'
 $wsPath = Join-Path $obsRoot 'plugin_config\obs-websocket\config.json'
+# Gold standard for this route: 1080p30 H.264. Vertical goes only to YouTube,
+# so it uses YouTube's recommended 14 Mbps. Horizontal is copied to YouTube,
+# Twitch and VK, so it stays at 10 Mbps.
+$horizontalBitrate = 10000
+$verticalBitrate = 14000
 
 if (-not $WhatIfPreference -and (Get-Process -Name obs64,obs32 -ErrorAction SilentlyContinue)) {
     throw 'Close OBS before changing the profile or plugin configuration.'
@@ -74,6 +80,11 @@ if (-not $WhatIfPreference -and (Get-Process -Name obs64,obs32 -ErrorAction Sile
 
 $service = Read-Config $servicePath
 $aitum = Read-Config $aitumPath
+$streamEncoder = if (Test-Path -LiteralPath $streamEncoderPath -PathType Leaf) {
+    Read-Config $streamEncoderPath
+} else {
+    [pscustomobject]@{}
+}
 $ws = Read-Config $wsPath
 if (-not $service.type -or -not $service.settings -or
     $null -eq $aitum.outputs -or -not $ws.PSObject.Properties['server_enabled']) {
@@ -130,6 +141,48 @@ foreach ($record in $endpointRecords) {
         Set-Field $record 'stream_key' $verticalKey
         $changes[$aitumPath] = $aitum
     }
+}
+
+$horizontalEncoder = [ordered]@{
+    rate_control = 'CBR'
+    bitrate = $horizontalBitrate
+    keyint_sec = 2
+    preset = 'p5'
+    tune = 'hq'
+    multipass = 'qres'
+    profile = 'high'
+    bf = 2
+    lookahead = $true
+    adaptive_quantization = $true
+}
+$horizontalChanged = $false
+foreach ($name in $horizontalEncoder.Keys) {
+    if ($streamEncoder.$name -ne $horizontalEncoder[$name]) {
+        $horizontalChanged = $true
+        break
+    }
+}
+if ($horizontalChanged) {
+    foreach ($name in $horizontalEncoder.Keys) {
+        Set-Field $streamEncoder $name $horizontalEncoder[$name]
+    }
+    $changes[$streamEncoderPath] = $streamEncoder
+}
+
+$verticalEncoders = @($vertical.video_encoders)
+if ($verticalEncoders.Count -lt 1 -or -not $verticalEncoders[0].video_encoder_settings) {
+    throw 'Aitum vertical output has no video encoder settings.'
+}
+$verticalSettings = $verticalEncoders[0].video_encoder_settings
+if ($verticalSettings.bitrate -ne $verticalBitrate -or
+    $verticalSettings.max_bitrate -ne $verticalBitrate -or
+    $verticalSettings.rate_control -cne 'cbr' -or
+    $verticalSettings.keyint_sec -ne 2) {
+    Set-Field $verticalSettings 'bitrate' $verticalBitrate
+    Set-Field $verticalSettings 'max_bitrate' $verticalBitrate
+    Set-Field $verticalSettings 'rate_control' 'cbr'
+    Set-Field $verticalSettings 'keyint_sec' 2
+    $changes[$aitumPath] = $aitum
 }
 
 if ($ws.server_port -ne 4455 -or $ws.server_host -ne '127.0.0.1' -or

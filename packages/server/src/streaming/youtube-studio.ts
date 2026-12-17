@@ -98,10 +98,8 @@ class Cdp {
   }
 }
 
-function configureScript(streamTitle: string) {
-  return `(() => {
-    const title = ${JSON.stringify(streamTitle)};
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function studioEncoderHelpers() {
+  return `
     const text = (el) => (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
     const visible = (el) => {
       const view = el.ownerDocument?.defaultView;
@@ -120,6 +118,38 @@ function configureScript(streamTitle: string) {
       const value = text(el);
       return value && value.length <= 90 ? value : '';
     };
+    const encoderState = (title) => {
+      const keys = [...walk(document)]
+        .filter((el) => el.tagName === 'YTLS-INGESTION-DROPDOWN-TRIGGER-RENDERER')
+        .map((el) => {
+          const input = [...walk(el.shadowRoot || el)].find((node) => node.tagName === 'INPUT');
+          return String(input?.value || '');
+        });
+      const modes = [...walk(document)]
+        .filter((el) => el.tagName === 'YTCP-DROPDOWN-TRIGGER')
+        .map((el) => text(el));
+      const encoder = modes.some((value) => /^(Видеокодер|Encoder)$/i.test(value));
+      const selected = keys.some((value) => value.includes(title));
+      return { ok: encoder && selected, encoder, selected };
+    };
+  `;
+}
+
+function readyScript(streamTitle: string) {
+  return `(() => {
+    const title = ${JSON.stringify(streamTitle)};
+    ${studioEncoderHelpers()}
+    if (/accounts\\.google\\.com|войдите|sign in/i.test(location.href) && !/studio\\.youtube\\.com/.test(location.href))
+      return { ok: false, reason: 'login' };
+    return encoderState(title);
+  })()`;
+}
+
+function configureScript(streamTitle: string) {
+  return `(() => {
+    const title = ${JSON.stringify(streamTitle)};
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    ${studioEncoderHelpers()}
     const find = (pattern) => nodes().find((el) => pattern.test(short(el)));
     const click = async (el) => {
       el.click();
@@ -132,9 +162,11 @@ function configureScript(streamTitle: string) {
       return true;
     };
     const pageText = () => document.body?.innerText || '';
+    const keySelected = () => encoderState(title).selected;
     return (async () => {
       if (/accounts\\.google\\.com|войдите|sign in/i.test(location.href + pageText()) && !/studio\\.youtube\\.com/.test(location.href))
         return { ok: false, reason: 'login' };
+      if (encoderState(title).ok) return encoderState(title);
       await clickMatch(/^(Трансляции|Stream)$/i);
       await sleep(800);
       const dual = find(/dual stream|двойн(ая|ую) трансляц/i);
@@ -144,8 +176,8 @@ function configureScript(streamTitle: string) {
         if (checked !== 'true' && checked !== '') await click(toggle);
       }
       await sleep(600);
-      if (!pageText().includes(title) || !/encoder|видеокодер/i.test(pageText())) {
-        const verticalMode = find(/^(Авто|Auto|Вертикальный макет|Vertical canvas)$/i)
+      if (!encoderState(title).encoder) {
+        const verticalMode = find(/^(Авто|Auto|Вертикальный макет|Vertical canvas|Источник)$/i)
           || find(/вертикальн|vertical canvas|auto/i);
         if (verticalMode) await click(verticalMode);
         await sleep(400);
@@ -153,26 +185,20 @@ function configureScript(streamTitle: string) {
         await sleep(400);
         await clickMatch(/RTMP\\(S\\)|RTMPS|RTMP/i);
       }
-      if (!pageText().includes(title)) {
-        const keyMenu = find(/ключ трансляции|stream key/i);
+      if (!keySelected()) {
+        const keyMenu = nodes().find((el) => el.tagName === 'YTLS-INGESTION-DROPDOWN-TRIGGER-RENDERER' && !String([...walk(el.shadowRoot || el)].find((node) => node.tagName === 'INPUT')?.value || '').includes(title));
         if (keyMenu) await click(keyMenu);
         await sleep(400);
         const option = nodes().find((el) => short(el).includes(title) || text(el).includes(title));
         if (option) await click(option);
       }
       await sleep(800);
-      const body = pageText();
-      const encoder = /encoder|видеокодер/i.test(body);
-      const selected =
-        body.includes(title) ||
-        /Streaming panel/i.test(body) ||
-        /ключ вертикальной трансляции/i.test(body);
+      const state = encoderState(title);
       return {
-        ok: encoder && selected,
-        reason: encoder && selected ? undefined : 'controls',
-        encoder,
-        selected,
-        snippet: body.replace(/\\s+/g, ' ').slice(0, 400),
+        ok: state.ok,
+        reason: state.ok ? undefined : 'controls',
+        encoder: state.encoder,
+        selected: state.selected,
       };
     })();
   })()`;
@@ -408,6 +434,48 @@ export class YoutubeStudio {
       throw new PlatformError(
         'YouTube Studio: не удалось включить Dual Stream и вертикальный Encoder',
       );
+    } finally {
+      await this.close(session.child, session.socket, session.cdp);
+    }
+  }
+
+  async ready(
+    videoId: string,
+    streamTitle: string,
+    _channel: { id: string; title: string },
+  ) {
+    const session = await this.launch(false);
+    try {
+      const page = await this.page(session.cdp);
+      await session.cdp.send(
+        'Page.navigate',
+        {
+          url: `https://studio.youtube.com/video/${videoId}/livestreaming`,
+        },
+        page,
+      );
+      await pause(10000);
+      const state = await this.pageState(session.cdp, page);
+      if (
+        youtubeStudioNeedsLogin(state.href) ||
+        !state.href.includes('studio.youtube.com')
+      )
+        return false;
+      if (/недоступна|нет доступа|временно недоступна/i.test(state.text))
+        return false;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const result = await this.evaluate<{ ok?: boolean; reason?: string }>(
+          session.cdp,
+          page,
+          readyScript(streamTitle),
+        );
+        if (result?.ok) return true;
+        if (result?.reason === 'login') return false;
+        await pause(1000);
+      }
+      return false;
+    } catch {
+      return false;
     } finally {
       await this.close(session.child, session.socket, session.cdp);
     }

@@ -86,6 +86,24 @@ function readinessLabel(platform: Platform, readiness?: PlatformReadiness) {
   return 'Создание не нужно'
 }
 
+function encoderSetup(message?: string) {
+  return Boolean(message && /Encoder/i.test(message))
+}
+
+function statusMessage(message?: string) {
+  return message ? <p className={encoderSetup(message) ? 'stream-warning' : undefined}>{message}</p> : null
+}
+
+function studioSetupLink(message: string | undefined, url?: string) {
+  const link = safeLink(url)
+  if (!encoderSetup(message) || !link) return null
+  return (
+    <a className="stream-warning" href={link} target="_blank" rel="noopener noreferrer">
+      Открыть эфир в YouTube Studio
+    </a>
+  )
+}
+
 function DestinationsStatus({ status }: { status?: StreamStatus }) {
   const obsState = (active?: boolean) => active === undefined ? '—' : active ? 'Активен' : 'Неактивен'
   return (
@@ -109,8 +127,9 @@ function DestinationsStatus({ status }: { status?: StreamStatus }) {
                   {state ? destinationLabels.get(state) ?? entry?.state : readinessLabel(platform, readiness)}
                 </span>
               </div>
-              {(entry?.message || readiness?.message) && <p>{entry?.message || readiness?.message}</p>}
-              {link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть на площадке ↗</a>}
+              {statusMessage(entry?.message || readiness?.message)}
+              {studioSetupLink(entry?.message || readiness?.message, entry?.url || readiness?.url)
+                ?? (link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть на площадке ↗</a>)}
             </li>
           )
         })}
@@ -157,7 +176,7 @@ export default function Stream() {
   const [coverBusy, setCoverBusy] = useState(false)
   const [coverError, setCoverError] = useState('')
   const [brokenCover, setBrokenCover] = useState('')
-  const [action, setAction] = useState<'prepare' | 'start' | 'stop' | 'vertical' | 'studio' | 'login'>()
+  const [action, setAction] = useState<'prepare' | 'start' | 'stop' | 'studio'>()
   const [busyPlatform, setBusyPlatform] = useState<Platform>()
   const [actionError, setActionError] = useState('')
   const { data: status, error: statusError, refresh: refreshStatus } = useStreamResource(streamingApi.status, 2000)
@@ -179,6 +198,11 @@ export default function Stream() {
     && status.prepared.category === draft.category.trim()
     && status.prepared.coverId === draft.coverId
     && status.prepared.tags.join() === draftTags.join())
+  const preparedVisible = Boolean(preparedMatches && (
+    status?.phase === 'preparing'
+    || Object.values(status?.prepared?.platforms ?? {}).some((entry) =>
+      entry.state === 'ready' || entry.state === 'manual' || entry.state === 'error')
+  ))
   const sessionIdle = status?.phase === 'idle' || status?.phase === 'error'
   const readyToPrepare = !action && !coverBusy && !statusError && sessionIdle && !status?.obs.horizontal && !status?.obs.vertical
   const readyToStop = !action && (status?.phase === 'live' || status?.phase === 'error')
@@ -246,14 +270,12 @@ export default function Stream() {
     }
   }
 
-  async function runAction(next: 'prepare' | 'start' | 'stop' | 'vertical' | 'studio' | 'login') {
+  async function runAction(next: 'prepare' | 'start' | 'stop' | 'studio') {
     if (next === 'stop' ? !readyToStop : Boolean(action)) return
     setAction(next)
     setActionError('')
     try {
-      if (next === 'vertical') await streamingApi.confirmYoutubeVertical()
-      else if (next === 'studio') await streamingApi.markYoutubeVerticalReady()
-      else if (next === 'login') await streamingApi.loginYoutubeStudio()
+      if (next === 'studio') await streamingApi.markYoutubeVerticalReady()
       else await streamingApi.stop()
     } catch (error) {
       setActionError(errorMessage(error))
@@ -358,8 +380,9 @@ export default function Stream() {
                         {readinessLabel(platform, readiness)}
                       </span>
                     </div>
-                    {readiness?.message && <p>{readiness.message}</p>}
-                    {link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть на площадке ↗</a>}
+                    {statusMessage(readiness?.message)}
+                    {studioSetupLink(readiness?.message, readiness?.url)
+                      ?? (link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть на площадке ↗</a>)}
                     <div className="stream-actions">
                       <button type="button" className="stream-create stream-primary" disabled={!canCreatePlatform(platform)}
                         onClick={() => void runPlatform(platform, 'prepare')}>
@@ -381,18 +404,12 @@ export default function Stream() {
             </div>
             {needsYoutubeStudio && (
               <div className="stream-actions">
-                <button type="button" disabled={Boolean(action)} onClick={() => void runAction('login')}>
-                  {action === 'login' ? 'Ждём вход в Studio…' : 'Войти в YouTube Studio'}
-                </button>
-                <button type="button" disabled={Boolean(action)} onClick={() => void runAction('vertical')}>
-                  {action === 'vertical' ? 'Настраиваем Studio…' : 'Настроить Dual Stream в Studio'}
-                </button>
                 <button type="button" disabled={Boolean(action)} onClick={() => void runAction('studio')}>
                   {action === 'studio' ? 'Сохраняем…' : 'Dual Stream уже включён вручную'}
                 </button>
               </div>
             )}
-            {status?.prepared && preparedMatches && (
+            {status?.prepared && preparedVisible && (
               <ul className="stream-destination-list" aria-label="Готовность площадок">
                 {status.prepared.destinations.map((platform) => {
                   const entry = status.prepared?.platforms[platform]
@@ -405,8 +422,9 @@ export default function Stream() {
                           {entry?.state === 'ready' ? 'Эфир создан' : entry?.state === 'manual' ? 'Нужно ручное действие' : entry?.state === 'error' ? 'Ошибка' : 'Создание…'}
                         </span>
                       </div>
-                      {entry?.message && <p>{entry.message}</p>}
-                      {link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть в Studio ↗</a>}
+                      {statusMessage(entry?.message)}
+                      {studioSetupLink(entry?.message, entry?.url)
+                        ?? (link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть в Studio ↗</a>)}
                     </li>
                   )
                 })}

@@ -14,7 +14,6 @@ import {
   type PlatformConnection,
   type StreamPresence,
 } from './platforms';
-import { youtubeVerticalStream } from './platforms/youtube';
 import { YoutubeStudio } from './youtube-studio';
 import {
   isOAuth,
@@ -184,6 +183,35 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private discardStalePreparation() {
+    if (this.operation || this.session || !this.prepared) return;
+    const pending = this.prepared.destinations.filter(
+      (platform) =>
+        !this.prepared?.ready.includes(platform) &&
+        !this.prepared?.failures[platform],
+    );
+    if (!pending.length) return;
+    const remaining = this.prepared.destinations.filter(
+      (platform) => !pending.includes(platform),
+    );
+    if (!remaining.length) {
+      this.persistPrepared(null);
+      return;
+    }
+    this.persistPrepared({
+      ...this.prepared,
+      destinations: remaining,
+      ready: this.prepared.ready.filter((platform) =>
+        remaining.includes(platform),
+      ),
+      failures: Object.fromEntries(
+        Object.entries(this.prepared.failures).filter(([platform]) =>
+          remaining.includes(platform as Destination),
+        ),
+      ),
+    });
+  }
+
   private cachedPresence: Partial<Record<Destination, StreamPresence>> = {};
   private presenceAt = 0;
 
@@ -225,6 +253,30 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     );
     this.cachedPresence = Object.fromEntries(rows);
     this.presenceAt = Date.now();
+    if (this.session || !this.prepared) return;
+    let changed = false;
+    for (const platform of this.prepared.destinations) {
+      const found = this.cachedPresence[platform];
+      const failure = this.prepared.failures[platform];
+      const inspected =
+        Boolean(found?.message) &&
+        found?.message !== 'Вход не выполнен' &&
+        !found?.message?.includes('нет ответа от API') &&
+        !found?.message?.startsWith('Не удалось проверить');
+      if (failure?.includes('нет ответа от API') && inspected) {
+        delete this.prepared.failures[platform];
+        changed = true;
+      }
+    }
+    if (changed) this.persistPrepared(this.prepared);
+  }
+
+  private youtubeDualStreamReady() {
+    return Boolean(
+      this.prepared?.youtubeStudio &&
+        this.prepared.ready.includes('youtube') &&
+        !this.prepared.failures.youtube,
+    );
   }
 
   private canStartPlatform(platform: Destination) {
@@ -232,8 +284,9 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     if (!this.mediaConfigured(platform)) return false;
     if (platform === 'youtube')
       return Boolean(
-        this.cachedPresence.youtube?.canStart ||
-          this.prepared?.ready.includes('youtube'),
+        this.youtubeDualStreamReady() &&
+          (this.cachedPresence.youtube?.canStart ||
+            this.prepared?.ready.includes('youtube')),
       );
     return true;
   }
@@ -413,17 +466,6 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
       try {
         const channel = await this.platforms.youtubeChannel();
         await this.studio.login(channel);
-        if (this.platforms.youtubeVideoId()) {
-          try {
-            await this.configureYoutubeStudio();
-            if (this.prepared) {
-              this.prepared.youtubeStudio = true;
-              this.persistPrepared(this.prepared);
-            }
-          } catch {
-            // Login itself succeeded; Dual Stream can be retried from the panel.
-          }
-        }
       } catch (error) {
         throw new BadRequestException(
           error instanceof PlatformError
@@ -580,7 +622,9 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
             ),
           )
         : {},
-      youtubeStudio: previous?.youtubeStudio ?? false,
+      youtubeStudio: selected.includes('youtube')
+        ? false
+        : (previous?.youtubeStudio ?? false),
     };
     this.persistPrepared(prepared);
     try {
@@ -627,14 +671,6 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
             if (!this.mediaConfigured(platform))
               throw new Error('Укажите сервер и ключи в подключениях');
             prepared.ready.push(platform);
-            if (platform === 'youtube') {
-              try {
-                await this.configureYoutubeStudio();
-                prepared.youtubeStudio = true;
-              } catch {
-                prepared.youtubeStudio = false;
-              }
-            }
           } catch (error) {
             prepared.failures[platform] = knownFailure(
               error,
@@ -654,17 +690,6 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     return this.snapshot();
   }
 
-  private async configureYoutubeStudio() {
-    const videoId = this.platforms.youtubeVideoId();
-    if (!videoId)
-      throw new PlatformError('YouTube: сначала создайте эфир в панели');
-    await this.studio.configure(
-      videoId,
-      youtubeVerticalStream,
-      await this.platforms.youtubeChannel(),
-    );
-  }
-
   async confirmYoutubeVertical() {
     if (this.operation) throw new ConflictException('Операция уже выполняется');
     if (!this.prepared?.destinations.includes('youtube'))
@@ -675,21 +700,9 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
       );
     if (!this.accounts.youtube?.verticalKey)
       throw new BadRequestException('Сначала сохраните вертикальный ключ');
-    this.operation = 'preparing';
-    try {
-      await this.configureYoutubeStudio();
-    } catch (error) {
-      throw new BadRequestException(
-        error instanceof PlatformError
-          ? error.message
-          : 'Не удалось настроить Dual Stream в YouTube Studio',
-      );
-    } finally {
-      this.operation = undefined;
-      this.updatedAt = 0;
-    }
     this.prepared.youtubeStudio = true;
     this.persistPrepared(this.prepared);
+    this.updatedAt = 0;
     return this.snapshot();
   }
 
@@ -727,6 +740,10 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
           throw new ConflictException(
             found?.message ?? 'Сначала создайте эфир YouTube',
           );
+        if (!this.youtubeDualStreamReady())
+          throw new ConflictException(
+            'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+          );
         if (found?.videoId)
           this.saveAccount('youtube', { videoId: found.videoId });
       } else if (!this.mediaConfigured(platform) && isOAuth(platform)) {
@@ -752,6 +769,26 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     for (const platform of selected)
       if (!prepared.ready.includes(platform)) prepared.ready.push(platform);
     this.persistPrepared(prepared);
+  }
+
+  private pause(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async recoverYoutubeDualStream() {
+    if (process.env.NODE_ENV === 'test') return;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const status = await this.platforms.verify('youtube').catch(() => undefined);
+      if (status?.state === 'live') return;
+      await this.pause(2000);
+    }
+    try {
+      await this.obs.set('vertical', false);
+      await this.pause(3000);
+      await this.obs.set('vertical', true);
+    } catch {
+      /* Dual Stream can still go live without restarting the vertical output. */
+    }
   }
 
   private async startPlatform(session: Session, platform: Destination) {
@@ -819,6 +856,7 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
         this.persist(session);
         try {
           await this.obs.set('vertical', true);
+          await this.recoverYoutubeDualStream();
         } catch (error) {
           session.failures.youtube = knownFailure(
             error,
@@ -857,6 +895,10 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
       return this.attachPlatform(platform, data, coverId);
     }
     await this.ensurePlatformsReady(selected, data, coverId);
+    if (selected.includes('youtube') && !this.youtubeDualStreamReady())
+      throw new ConflictException(
+        'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream',
+      );
     if (!selected.every((name) => this.canStartPlatform(name)))
       throw new ConflictException(
         'Сначала создайте эфир на выбранных площадках и дождитесь готовности',
@@ -894,6 +936,7 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
         this.persist(session);
         try {
           await this.obs.set('vertical', true);
+          await this.recoverYoutubeDualStream();
         } catch (error) {
           session.failures.youtube = knownFailure(
             error,
@@ -1022,7 +1065,12 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
                 ),
               canStart: this.canStartPlatform(platform),
               live: Boolean(found?.live),
-              message: found?.message,
+              message:
+                platform === 'youtube' &&
+                Boolean(found?.canStart || this.prepared?.ready.includes('youtube')) &&
+                !this.youtubeDualStreamReady()
+                  ? 'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream'
+                  : found?.message,
               url: found?.url,
               videoId: found?.videoId,
               title: found?.title,
@@ -1052,7 +1100,7 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
                     state: 'ready',
                     message:
                       platform === 'youtube' && !this.prepared.youtubeStudio
-                        ? `Эфир создан. Dual Stream можно проверить в Studio; запуск площадки уже доступен.`
+                        ? 'Эфир создан. Откройте его в YouTube Studio и включите вертикальный Encoder, затем запускайте эфир.'
                         : 'Эфир создан',
                     ...(platform === 'youtube' &&
                       this.accounts.youtube?.preparedVideoId && {
@@ -1067,6 +1115,7 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
   }
 
   async status() {
+    this.discardStalePreparation();
     if (this.updating || this.operation || Date.now() - this.updatedAt < 4000)
       return this.snapshot();
     const session = this.session;
@@ -1114,6 +1163,7 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
       this.updatedAt = Date.now();
     });
     await this.updating;
+    this.discardStalePreparation();
     return this.snapshot();
   }
 }

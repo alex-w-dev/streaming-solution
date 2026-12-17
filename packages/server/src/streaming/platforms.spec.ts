@@ -172,6 +172,18 @@ describe('streaming platforms', () => {
     }
   });
 
+  it('retries a platform API call after a network timeout', async () => {
+    saved.youtube = { accessToken: 'access' };
+    fetchMock
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockImplementation(async () => response({ items: [] }));
+    await expect(platforms.existing('youtube')).resolves.toMatchObject({
+      exists: false,
+      needsCreate: true,
+    });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it('clears revoked OAuth credentials without dropping encoder configuration', async () => {
     saved.vk = {
       accessToken: 'stale',
@@ -397,6 +409,173 @@ describe('streaming platforms', () => {
     });
     expect(saved.youtube.verticalKey).toBe('vertical-key');
     expect(saved.youtube.videoId).toBeUndefined();
+  });
+
+  it('creates a new YouTube broadcast when the saved one is already finished', async () => {
+    saved.youtube = { accessToken: 'access', videoId: 'completeYT1' };
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.pathname.endsWith('/liveBroadcasts') && url.searchParams.get('id') === 'completeYT1')
+        return Promise.resolve(
+          response({
+            items: [
+              {
+                id: 'completeYT1',
+                contentDetails: { boundStreamId: 'old-stream' },
+                status: { lifeCycleStatus: 'complete' },
+              },
+            ],
+          }),
+        );
+      if (url.pathname.endsWith('/liveBroadcasts') && init?.method === 'POST')
+        return Promise.resolve(response({ id: youtubeId }));
+      if (url.pathname.endsWith('/bind'))
+        return Promise.resolve(
+          response({
+            id: youtubeId,
+            contentDetails: { boundStreamId: 'horizontal-stream' },
+            status: { lifeCycleStatus: 'ready' },
+          }),
+        );
+      if (url.pathname.endsWith('/liveStreams') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as {
+          snippet?: { title?: string };
+        };
+        return Promise.resolve(
+          response({
+            id:
+              body.snippet?.title === 'Streaming panel vertical'
+                ? 'vertical-stream'
+                : 'horizontal-stream',
+            cdn: {
+              ingestionType: 'rtmp',
+              ingestionInfo: {
+                rtmpsIngestionAddress: 'rtmps://youtube.test/live2',
+                streamName:
+                  body.snippet?.title === 'Streaming panel vertical'
+                    ? 'vertical-key'
+                    : 'horizontal-key',
+              },
+            },
+          }),
+        );
+      }
+      if (url.pathname.endsWith('/liveStreams')) {
+        const id = url.searchParams.get('id');
+        if (id)
+          return Promise.resolve(
+            response({
+              items: [
+                {
+                  id,
+                  cdn: {
+                    ingestionType: 'rtmp',
+                    ingestionInfo: {
+                      rtmpsIngestionAddress: 'rtmps://youtube.test/live2',
+                      streamName:
+                        id === 'vertical-stream'
+                          ? 'vertical-key'
+                          : 'horizontal-key',
+                    },
+                  },
+                },
+              ],
+            }),
+          );
+        return Promise.resolve(response({ items: [] }));
+      }
+      if (url.pathname.endsWith('/videos') && init?.method === 'PUT')
+        return Promise.resolve(response({}));
+      if (url.pathname.endsWith('/videos'))
+        return Promise.resolve(
+          response({
+            items: [{ id: youtubeId, snippet: { categoryId: '20' } }],
+          }),
+        );
+      return Promise.resolve(response({ items: [] }));
+    });
+    await expect(
+      platforms.prepare('youtube', metadata, undefined, true, true),
+    ).resolves.toMatchObject({ key: 'horizontal-key' });
+    expect(saved.youtube.videoId).toBe(youtubeId);
+    expect(saved.youtube.preparedVideoId).toBe(youtubeId);
+  });
+
+  it('binds a prepared YouTube broadcast that lost its encoder', async () => {
+    saved.youtube = { accessToken: 'access', videoId: youtubeId };
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.pathname.endsWith('/liveBroadcasts') && url.searchParams.get('id') === youtubeId)
+        return Promise.resolve(
+          response({
+            items: [
+              {
+                id: youtubeId,
+                contentDetails: {},
+                status: { lifeCycleStatus: 'ready' },
+              },
+            ],
+          }),
+        );
+      if (url.pathname.endsWith('/bind'))
+        return Promise.resolve(
+          response({
+            id: youtubeId,
+            contentDetails: { boundStreamId: 'horizontal-stream' },
+            status: { lifeCycleStatus: 'ready' },
+          }),
+        );
+      if (url.pathname.endsWith('/liveStreams') && init?.method === 'POST')
+        return Promise.resolve(
+          response({
+            id: 'horizontal-stream',
+            cdn: {
+              ingestionType: 'rtmp',
+              ingestionInfo: {
+                rtmpsIngestionAddress: 'rtmps://youtube.test/live2',
+                streamName: 'horizontal-key',
+              },
+            },
+          }),
+        );
+      if (url.pathname.endsWith('/liveStreams'))
+        return Promise.resolve(
+          response({
+            items: [
+              {
+                id: url.searchParams.get('id') || 'horizontal-stream',
+                snippet: { title: 'Streaming panel horizontal' },
+                cdn: {
+                  ingestionType: 'rtmp',
+                  ingestionInfo: {
+                    rtmpsIngestionAddress: 'rtmps://youtube.test/live2',
+                    streamName: url.searchParams.get('id') === 'vertical-stream'
+                      ? 'vertical-key'
+                      : 'horizontal-key',
+                  },
+                },
+              },
+            ],
+          }),
+        );
+      if (url.pathname.endsWith('/videos') && init?.method === 'PUT')
+        return Promise.resolve(response({}));
+      if (url.pathname.endsWith('/videos'))
+        return Promise.resolve(
+          response({
+            items: [{ id: youtubeId, snippet: { categoryId: '20' } }],
+          }),
+        );
+      return Promise.resolve(response({ items: [] }));
+    });
+    await expect(
+      platforms.prepare('youtube', metadata, undefined, true, true),
+    ).resolves.toMatchObject({ key: 'horizontal-key' });
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        requestUrl(url).pathname.endsWith('/bind'),
+      ),
+    ).toBe(true);
   });
 
   it('creates a YouTube broadcast and a vertical stream when none is prepared', async () => {
@@ -647,6 +826,57 @@ describe('streaming platforms', () => {
     expect(await platforms.verify('youtube')).toMatchObject({ state: 'live' });
     await platforms.stop('youtube');
     expect(changes).toEqual(['live', 'complete']);
+  });
+
+  it('moves a monitored Dual Stream broadcast from ready to live after both encoders are active', async () => {
+    saved.youtube = {
+      accessToken: 'access',
+      preparedVideoId: youtubeId,
+      verticalKey: 'vertical',
+    };
+    let lifeCycleStatus = 'ready';
+    const changes: string[] = [];
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.pathname.endsWith('/liveStreams')) {
+        const id = url.searchParams.get('id');
+        if (id)
+          return Promise.resolve(
+            response({
+              items: [{ id, status: { streamStatus: 'active' } }],
+            }),
+          );
+        return Promise.resolve(
+          response({
+            items: [
+              {
+                id: 'vertical',
+                snippet: { title: 'Streaming panel vertical' },
+                status: { streamStatus: 'active' },
+              },
+            ],
+          }),
+        );
+      }
+      const broadcast = () => ({
+        id: youtubeId,
+        contentDetails: {
+          boundStreamId: 'encoder',
+          enableAutoStart: true,
+          enableAutoStop: true,
+          monitorStream: { enableMonitorStream: true },
+        },
+        status: { lifeCycleStatus },
+      });
+      if (url.pathname.endsWith('/transition')) {
+        lifeCycleStatus = url.searchParams.get('broadcastStatus')!;
+        changes.push(lifeCycleStatus);
+        return Promise.resolve(response(broadcast()));
+      }
+      return Promise.resolve(response({ items: [broadcast()] }));
+    });
+    expect(await platforms.verify('youtube')).toMatchObject({ state: 'live' });
+    expect(changes).toEqual(['testing', 'live']);
   });
 
   it('hands Twitch EventSub over without resubscribing or duplicating messages', async () => {

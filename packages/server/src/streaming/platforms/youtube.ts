@@ -19,6 +19,15 @@ const watch = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 export const youtubeVerticalStream = 'Streaming panel vertical';
 const youtubeHorizontalStream = 'Streaming panel horizontal';
 const lifecycle = (broadcast: Broadcast) => broadcast.status?.lifeCycleStatus;
+const unfinished = (broadcast: Broadcast) =>
+  [
+    'created',
+    'ready',
+    'testStarting',
+    'testing',
+    'liveStarting',
+    'live',
+  ].includes(lifecycle(broadcast) ?? '');
 
 interface Page<T> {
   items?: T[];
@@ -33,6 +42,7 @@ interface Broadcast {
     boundStreamId?: string;
     enableAutoStart?: boolean;
     enableAutoStop?: boolean;
+    monitorStream?: { enableMonitorStream?: boolean };
   };
 }
 
@@ -232,30 +242,57 @@ export class YouTube {
     return { completed, deleted, remaining, endedIds };
   }
 
+  private async bindHorizontal(broadcast: Broadcast) {
+    if (broadcast.contentDetails?.boundStreamId) return broadcast;
+    const stream = await this.ensureStream(youtubeHorizontalStream);
+    const bound = await this.call<Broadcast>(
+      'привязка потока',
+      'liveBroadcasts/bind',
+      { part: parts, id: broadcast.id, streamId: stream.id },
+      { method: 'POST' },
+    );
+    if (!bound.contentDetails?.boundStreamId)
+      throw new PlatformError('YouTube: эфир создан, но поток не привязан');
+    return bound;
+  }
+
   private async select(automatic = false) {
     const { videoId, key: manualKey } = this.oauth.credentials('youtube');
     const key = automatic ? undefined : manualKey;
     if (videoId) {
-      const broadcast = await this.get(videoId);
-      const streamId = broadcast.contentDetails?.boundStreamId;
-      if (key && streamId) {
-        const streams = await this.call<Page<Stream>>(
-          'проверка ключа подготовленного эфира',
-          'liveStreams',
-          { part: 'id,cdn', id: streamId },
-        );
+      try {
+        let broadcast = await this.get(videoId);
+        if (unfinished(broadcast)) {
+          const streamId = broadcast.contentDetails?.boundStreamId;
+          if (key && streamId) {
+            const streams = await this.call<Page<Stream>>(
+              'проверка ключа подготовленного эфира',
+              'liveStreams',
+              { part: 'id,cdn', id: streamId },
+            );
+            if (
+              !streams.items?.some(
+                (stream) =>
+                  stream.id === streamId &&
+                  stream.cdn?.ingestionInfo?.streamName === key,
+              )
+            )
+              throw new PlatformError(
+                'YouTube: основной ключ не совпадает с ключом указанного эфира',
+              );
+          }
+          if (automatic) broadcast = await this.bindHorizontal(broadcast);
+          return broadcast;
+        }
+      } catch (error) {
         if (
-          !streams.items?.some(
-            (stream) =>
-              stream.id === streamId &&
-              stream.cdn?.ingestionInfo?.streamName === key,
-          )
+          error instanceof PlatformError &&
+          error.message.includes('основной ключ')
         )
-          throw new PlatformError(
-            'YouTube: основной ключ не совпадает с ключом указанного эфира',
-          );
+          throw error;
+        if (!(error instanceof PlatformError)) throw error;
       }
-      return broadcast;
+      this.saveConnection({ videoId: undefined });
     }
     const statuses = automatic
       ? (['upcoming'] as const)
@@ -286,7 +323,10 @@ export class YouTube {
           matching.has(item.contentDetails!.boundStreamId!),
         );
       }
-      if (candidates.length === 1) return candidates[0];
+      if (candidates.length === 1)
+        return automatic
+          ? await this.bindHorizontal(candidates[0])
+          : candidates[0];
       if (candidates.length > 1)
         throw new PlatformError(
           'YouTube: найдено несколько подходящих эфиров, укажите ID из Studio',
@@ -298,19 +338,11 @@ export class YouTube {
   }
 
   private async preparedBroadcast(automatic: boolean) {
-    const broadcast = await this.select(automatic);
+    let broadcast = await this.select(automatic);
+    if (automatic && unfinished(broadcast))
+      broadcast = await this.bindHorizontal(broadcast);
     const streamId = broadcast.contentDetails?.boundStreamId;
-    if (
-      !streamId ||
-      ![
-        'created',
-        'ready',
-        'testStarting',
-        'testing',
-        'liveStarting',
-        'live',
-      ].includes(lifecycle(broadcast) ?? '')
-    )
+    if (!streamId || !unfinished(broadcast))
       throw new PlatformError(
         'YouTube: в Studio нужен незавершённый эфир с привязанным энкодером',
       );
@@ -322,11 +354,7 @@ export class YouTube {
     const found = new Map<string, Broadcast>();
     for (const status of ['active', 'upcoming'] as const)
       for (const item of await this.listed(status)) found.set(item.id, item);
-    const broadcasts = [...found.values()].filter((item) =>
-      ['created', 'ready', 'testStarting', 'testing', 'liveStarting', 'live'].includes(
-        lifecycle(item) ?? '',
-      ),
-    );
+    const broadcasts = [...found.values()].filter((item) => unfinished(item));
     const preferred = saved.videoId || saved.preparedVideoId;
     let broadcast =
       (preferred && broadcasts.find((item) => item.id === preferred)) ||
@@ -334,12 +362,7 @@ export class YouTube {
     if (!broadcast && preferred) {
       try {
         const item = await this.get(preferred);
-        if (
-          ['created', 'ready', 'testStarting', 'testing', 'liveStarting', 'live'].includes(
-            lifecycle(item) ?? '',
-          )
-        )
-          broadcast = item;
+        if (unfinished(item)) broadcast = item;
       } catch {
         broadcast = undefined;
       }
@@ -414,11 +437,25 @@ export class YouTube {
 
   private async streamByTitle(title: string) {
     const page = await this.call<Page<Stream>>('поиск потока', 'liveStreams', {
-      part: 'id,snippet,cdn',
+      part: 'id,snippet,cdn,status',
       mine: 'true',
       maxResults: '50',
     });
     return page.items?.find((item) => item.snippet?.title === title);
+  }
+
+  private async streamActive(id: string) {
+    const result = await this.call<Page<Stream>>(
+      'проверка сигнала энкодера',
+      'liveStreams',
+      { id, part: 'id,status' },
+    );
+    return Boolean(
+      result.items?.some(
+        (stream) =>
+          stream.id === id && stream.status?.streamStatus === 'active',
+      ),
+    );
   }
 
   private async ensureStream(title: string) {
@@ -529,9 +566,13 @@ export class YouTube {
       if (
         !create ||
         !(error instanceof PlatformError) ||
-        !error.message.includes('подготовьте эфир')
+        !(
+          error.message.includes('подготовьте эфир') ||
+          error.message.includes('незавершённый эфир')
+        )
       )
         throw error;
+      this.saveConnection({ videoId: undefined });
       broadcast = await this.createBroadcast(metadata);
       streamId = broadcast.contentDetails!.boundStreamId!;
     }
@@ -597,31 +638,39 @@ export class YouTube {
     const url = watch(broadcast.id);
     const details = broadcast.contentDetails;
     if (generation !== this.generation) return { state: 'waiting', url };
-    if (
-      details?.enableAutoStart === false &&
-      process.env.YOUTUBE_API_TRANSITIONS === 'true' &&
-      saved.preparedVideoId === broadcast.id &&
-      ['ready', 'testing'].includes(lifecycle(broadcast) ?? '') &&
-      details.boundStreamId
-    ) {
-      const result = await this.call<Page<Stream>>(
-        'проверка сигнала энкодера',
-        'liveStreams',
-        {
-          id: details.boundStreamId,
-          part: 'id,status',
-        },
-      );
-      if (
-        generation === this.generation &&
-        result.items?.some(
-          (stream) =>
-            stream.id === details.boundStreamId &&
-            stream.status?.streamStatus === 'active',
-        )
-      ) {
+    const monitor = details?.monitorStream?.enableMonitorStream === true;
+    const canAdvance =
+      details?.boundStreamId &&
+      ['ready', 'testStarting', 'testing'].includes(lifecycle(broadcast) ?? '') &&
+      (monitor ||
+        (details.enableAutoStart === false &&
+          process.env.YOUTUBE_API_TRANSITIONS === 'true' &&
+          saved.preparedVideoId === broadcast.id));
+    if (canAdvance && details.boundStreamId) {
+      const horizontalActive = await this.streamActive(details.boundStreamId);
+      const vertical = monitor
+        ? await this.streamByTitle(youtubeVerticalStream)
+        : undefined;
+      const verticalActive = vertical?.id
+        ? vertical.status?.streamStatus === 'active' ||
+          (await this.streamActive(vertical.id))
+        : true;
+      if (generation !== this.generation) return { state: 'waiting', url };
+      if (horizontalActive && !verticalActive)
+        return {
+          state: 'waiting',
+          message: 'YouTube ждёт сигнал вертикального энкодера',
+          url,
+        };
+      if (horizontalActive && verticalActive) {
         try {
-          broadcast = await this.transition(broadcast.id, 'live');
+          if (lifecycle(broadcast) === 'ready')
+            broadcast = await this.transition(
+              broadcast.id,
+              monitor ? 'testing' : 'live',
+            );
+          if (monitor && lifecycle(broadcast) === 'testing')
+            broadcast = await this.transition(broadcast.id, 'live');
         } catch (error) {
           const updated = await this.handleTransitionFailure(
             error,
@@ -667,6 +716,7 @@ export class YouTube {
       };
     if (
       details?.enableAutoStart !== true &&
+      !monitor &&
       (process.env.YOUTUBE_API_TRANSITIONS !== 'true' ||
         saved.preparedVideoId !== broadcast.id ||
         !['ready', 'testing', 'liveStarting'].includes(
@@ -679,7 +729,13 @@ export class YouTube {
           'Автостарт выключен. Запустите эфир Dual Stream в YouTube Studio.',
         url,
       };
-    return { state: 'waiting', message: 'YouTube ещё не подтвердил эфир', url };
+    return {
+      state: 'waiting',
+      message: monitor
+        ? 'YouTube Studio держит эфир в подготовке: включён монитор потока, автостарт сам не выводит Dual Stream в эфир'
+        : 'YouTube ещё не подтвердил эфир',
+      url,
+    };
   }
 
   async stop() {
@@ -709,7 +765,7 @@ export class YouTube {
     this.save(undefined);
   }
 
-  private transition(id: string, status: 'live' | 'complete') {
+  private transition(id: string, status: 'testing' | 'live' | 'complete') {
     // Transitions cannot configure or verify the second encoder; Studio owns it.
     return this.call<Broadcast>(
       'смена статуса эфира',
@@ -732,7 +788,7 @@ export class YouTube {
         error.status === 403)
     ) {
       const updated = await this.get(id);
-      return ['live', 'liveStarting', 'complete'].includes(
+      return ['testing', 'live', 'liveStarting', 'complete'].includes(
         lifecycle(updated) ?? '',
       )
         ? updated

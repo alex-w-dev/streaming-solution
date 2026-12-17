@@ -93,10 +93,12 @@ test('Оператор запускает и останавливает эфир
               exists: imported || Boolean(connection) || Boolean(youtubeSaved.key),
               needsCreate: !(imported || Boolean(connection) || Boolean(youtubeSaved.key)),
               canCreate: oauthOpened,
-              canStart: imported || Boolean(connection) || Boolean(youtubeSaved.key),
-              message: imported || connection || youtubeSaved.key
+              canStart: Boolean(prepared?.youtubeStudio) && (imported || Boolean(connection) || Boolean(youtubeSaved.key)),
+              message: prepared?.youtubeStudio && (imported || connection || youtubeSaved.key)
                 ? 'На YouTube уже есть подготовленный эфир'
-                : 'Вход не выполнен',
+                : imported || connection || youtubeSaved.key
+                  ? 'Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream'
+                  : 'Вход не выполнен',
               url: imported || connection || youtubeSaved.key
                 ? 'https://studio.youtube.com/video/exampleYT11/livestreaming'
                 : undefined,
@@ -180,6 +182,7 @@ test('Оператор запускает и останавливает эфир
         return reply({ phase: 'idle', prepared })
       }
       case 'POST /api/streaming/prepare/youtube-vertical':
+      case 'POST /api/streaming/prepare/youtube-vertical/manual':
         prepared = { ...prepared, ready: true, youtubeStudio: true, platforms: {
           ...prepared.platforms,
           youtube: { state: 'ready', message: 'Эфир создан' },
@@ -311,6 +314,16 @@ test('Оператор запускает и останавливает эфир
     const createButton = '.stream-platform-row[data-platform="youtube"] .stream-create'
     const startButton = '.stream-platform-row[data-platform="youtube"] .stream-start'
     await waitFor(`document.querySelector('${createButton}')?.disabled === false`)
+    await waitFor(`document.querySelector('${startButton}')?.disabled === true`)
+    await waitFor(text('Сначала откройте эфир в YouTube Studio и включите вертикальный Encoder Dual Stream'))
+    assert.equal(await evaluate(`document.querySelector('.stream-platform-row[data-platform="youtube"] .stream-warning')?.textContent.includes('Encoder')`), true)
+    assert.equal(await evaluate(`document.querySelector('.stream-platform-row[data-platform="youtube"] a.stream-warning')?.href`), 'https://studio.youtube.com/video/exampleYT11/livestreaming')
+    assert.equal(await evaluate(`[...document.querySelectorAll('.stream-settings button')].some((button) => /Настроить Dual Stream|Войти в YouTube Studio/.test(button.textContent))`), false)
+    await click(createButton)
+    await waitFor(text('Dual Stream уже включён вручную'))
+    await waitFor(`document.querySelector('.stream-platform-row[data-platform="youtube"] a.stream-warning')?.href === 'https://studio.youtube.com/video/exampleYT11/livestreaming'`)
+    await waitFor(`document.querySelector('${startButton}')?.disabled === true`)
+    await evaluate(`[...document.querySelectorAll('.stream-actions button')].find((button) => button.textContent.includes('Dual Stream уже включён вручную')).click()`)
     await waitFor(`document.querySelector('${startButton}')?.disabled === false`)
     await waitFor(text('На YouTube уже есть подготовленный эфир'))
     await click(startButton)

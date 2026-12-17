@@ -45,7 +45,8 @@
 
 .stream-eyebrow,
 .stream-note,
-.stream-error {
+.stream-error,
+.stream-warning {
   margin: 0;
   font-size: 0.9rem;
 }
@@ -57,6 +58,10 @@
 
 .stream-error {
   color: var(--stream-error);
+}
+
+.stream-warning {
+  color: var(--stream-manual);
 }
 
 .stream-grid {
