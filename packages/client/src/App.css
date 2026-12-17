@@ -4,7 +4,8 @@
   text-align: center;
 }
 
-#root:has(.stream) {
+#root:has(.stream),
+#root:has(.damage-overlay) {
   max-width: none;
   width: 100%;
 }

@@ -8,12 +8,20 @@ import { GameService } from './game.service';
 import { GameController } from './game.controller';
 import { StreamingModule } from './streaming/streaming.module';
 import { LocalGameGuard } from './game/local-game.guard';
+import { DamageController } from './game/damage.controller';
+import { DamageService } from './game/damage.service';
 import { VehicleController } from './game/vehicle.controller';
 import { VehicleService } from './game/vehicle.service';
 
 @Module({
   imports: [StreamingModule],
-  controllers: [AppController, TanksController, GameController, VehicleController],
+  controllers: [
+    AppController,
+    TanksController,
+    GameController,
+    VehicleController,
+    DamageController,
+  ],
   providers: [
     AppService,
     WsGateway,
@@ -21,6 +29,7 @@ import { VehicleService } from './game/vehicle.service';
     GameService,
     LocalGameGuard,
     VehicleService,
+    DamageService,
   ],
 })
 export class AppModule {}

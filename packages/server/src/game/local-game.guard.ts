@@ -14,8 +14,11 @@ export class LocalGameGuard implements CanActivate {
     const allowedHost = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(
       request.headers.host ?? '',
     );
+    const requestOrigin = request.headers.origin;
     const allowedOrigin =
-      !request.headers.origin || request.headers.origin === origin();
+      !requestOrigin ||
+      requestOrigin === origin() ||
+      /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(requestOrigin);
     const allowedMethod =
       request.method === 'GET' ||
       request.headers['sec-fetch-site'] !== 'cross-site';

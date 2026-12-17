@@ -8,6 +8,7 @@ import TanksList from './pages/TanksList.tsx'
 import Battle from './pages/Battle.tsx'
 import Stream from './pages/Stream.tsx'
 import VehicleBackgrounds from './pages/VehicleBackgrounds.tsx'
+import DamagePanel from './pages/DamagePanel.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -24,6 +25,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="stream" element={<Stream />} />
           <Route path="backgrounds" element={<VehicleBackgrounds />} />
         </Route>
+        <Route path="damage-panel" element={<DamagePanel />} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

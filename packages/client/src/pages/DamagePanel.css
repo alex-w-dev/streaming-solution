@@ -1,0 +1,361 @@
+.damage-page,
+.stream.damage-page {
+  --stream-board: min(72rem, calc(100vw - 2rem));
+  padding-top: 9.5rem;
+  background: transparent;
+}
+
+.damage-preview-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.9rem 0 0;
+  color: #e7ebf7;
+  cursor: pointer;
+}
+
+.damage-preview-toggle input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #8fd18f;
+}
+
+.damage-stage {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border-radius: 0.8rem;
+  background:
+    linear-gradient(45deg, #1a1d27 25%, transparent 25%) 0 0 / 24px 24px,
+    linear-gradient(-45deg, #1a1d27 25%, transparent 25%) 0 12px / 24px 24px,
+    linear-gradient(45deg, transparent 75%, #1a1d27 75%) 12px -12px / 24px 24px,
+    linear-gradient(-45deg, transparent 75%, #1a1d27 75%) -12px 0 / 24px 24px,
+    #12141c;
+}
+
+.damage-overlay,
+.damage-overlay-root,
+.damage-overlay-root body,
+.damage-overlay-root #root {
+  background: transparent !important;
+}
+
+.damage-overlay-root,
+.damage-overlay-root body {
+  display: block;
+  min-height: 0;
+  margin: 0;
+  background: transparent !important;
+}
+
+.damage-overlay-root #root {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  background: transparent !important;
+}
+
+.damage-overlay,
+.damage-obs-corner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.damage-overlay .damage-board,
+.damage-obs-corner .damage-board {
+  margin: 0;
+}
+
+.damage-board {
+  --damage-module-slot: 46px;
+  --damage-module-slots: 8;
+  width: calc(var(--damage-module-slot) * var(--damage-module-slots));
+  max-width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.damage-board {
+  display: block;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  color: #f4f6ff;
+  background: #050505;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.damage-main {
+  display: grid;
+  min-width: 0;
+}
+
+.damage-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.damage-board[data-hit] {
+  animation: damage-hit 0.28s ease-out;
+}
+
+.damage-board[data-destroyed] {
+  filter: grayscale(0.35);
+}
+
+.damage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  min-width: 0;
+  min-height: 1.15rem;
+  padding: 0.12rem 0.28rem 0.08rem;
+}
+
+.damage-player,
+.damage-tank,
+.damage-stat {
+  margin: 0;
+}
+
+.damage-player {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #f3f3f3;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.damage-tank {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #d7d7d7;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.damage-bar {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid #163016;
+  border-radius: 0;
+  background: #071007;
+}
+
+.damage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 0;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.18) 0 1px,
+      transparent 1px 11px
+    ),
+    linear-gradient(var(--hp-top, #3dcc3a), var(--hp-mid, #1d8a1c) 55%, var(--hp-bot, #146814));
+  transition: width 0.16s linear;
+}
+
+.damage-bar b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f4f4f4;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-shadow: 0 1px 1px #000, 0 0 2px #000;
+}
+
+
+.damage-stats {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  margin-left: auto;
+  padding: 0.08rem 0.18rem 0.1rem 0;
+}
+
+.damage-stat {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.14rem;
+  color: #f2f2f2;
+  font-size: 0.936rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.damage-stat img {
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.damage-stat[data-kind="damage"] img,
+.damage-stat[data-kind="blocked"] img {
+  width: 24px;
+  height: 24px;
+}
+
+.damage-stat[data-kind="assist"] img {
+  width: 19.2px;
+  height: 19.2px;
+}
+
+.damage-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.damage-modules {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.damage-crew {
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 auto;
+}
+
+.damage-chip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 40px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.damage-modules .damage-chip {
+  flex: 0 0 46px;
+}
+
+.damage-crew .damage-chip {
+  flex: 0 0 38px;
+  width: 38px;
+}
+
+.damage-crew .damage-icon {
+  width: 46px;
+  margin-left: -4px;
+}
+
+.damage-icon {
+  width: 46px;
+  height: 40px;
+  object-fit: fill;
+  image-rendering: auto;
+}
+
+.damage-example {
+  margin-top: 1.1rem;
+}
+
+.damage-example-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.damage-example-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #e7ebf7;
+}
+
+.damage-example-choice select {
+  min-width: 12rem;
+  padding: 0.28rem 0.45rem;
+  border: 1px solid #4b536c;
+  border-radius: 0.35rem;
+  color: #f4f6ff;
+  background: #171a24;
+}
+
+.damage-example-title {
+  margin: 0;
+  color: #d5dbed;
+  font-size: 0.95rem;
+}
+
+.damage-example .damage-stage {
+  margin-top: 0.55rem;
+}
+
+.damage-chip[data-state="critical"],
+.damage-chip[data-state="repaired"],
+.damage-chip[data-state="destroyed"] {
+  background: transparent;
+}
+
+.damage-repair {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000;
+}
+
+@media (max-width: 720px) {
+  .damage-page .damage-modules,
+  .damage-page .damage-crew {
+    flex-wrap: nowrap;
+  }
+
+  .damage-page .damage-modules .damage-chip {
+    flex: 0 0 46px;
+  }
+
+  .damage-page .damage-crew .damage-chip {
+    flex: 0 0 38px;
+  }
+}
+
+@keyframes damage-hit {
+  0% { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 0 rgba(255, 90, 90, 0.7); }
+  100% { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 10px rgba(255, 90, 90, 0); }
+}

@@ -484,6 +484,7 @@ export default function Stream() {
             )}
             {vehicle?.error && <p className="stream-error" role="alert">{vehicle.error}</p>}
             <Link to="/backgrounds">Загрузить и заменить фоны танков</Link>
+            <Link to="/damage-panel">Открыть панель повреждений</Link>
           </section>
         </section>
 

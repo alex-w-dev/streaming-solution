@@ -1,0 +1,6 @@
+<root>
+  <id>local.streaming_antistream</id>
+  <version>1.0.0</version>
+  <name>Streaming antistream</name>
+  <description>Локально прячет названия серверов в интерфейсе клиента. Только свой клиент.</description>
+</root>

@@ -1,0 +1,6 @@
+<root>
+  <id>local.streaming_damage</id>
+  <version>1.0.0</version>
+  <name>Streaming damage</name>
+  <description>Локально отдаёт панели стрима прочность, модули и экипаж своего танка в бою.</description>
+</root>

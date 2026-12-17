@@ -11,6 +11,7 @@ function App() {
         <Link to="/battle">Битва</Link>
         <Link to="/stream">Трансляция</Link>
         <Link to="/backgrounds">Фоны танков</Link>
+        <Link to="/damage-panel">Панель повреждений</Link>
       </nav>
       <Outlet />
     </div>

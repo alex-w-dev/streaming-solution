@@ -24,6 +24,18 @@ MODS = (
         "config_name": "streaming_vehicle",
         "entry": "mod_streaming_vehicle.py",
     },
+    {
+        "id": "streaming-antistream",
+        "package": "streaming_antistream_1.0.0.mtmod",
+        "config_name": "streaming_antistream",
+        "entry": "mod_streaming_antistream.py",
+    },
+    {
+        "id": "streaming-damage",
+        "package": "streaming_damage_1.0.0.mtmod",
+        "config_name": "streaming_damage",
+        "entry": "mod_streaming_damage.py",
+    },
 )
 
 
