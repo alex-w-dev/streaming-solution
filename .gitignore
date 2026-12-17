@@ -4,6 +4,8 @@ dist
 tank-icons
 tmp/
 .streaming-data/
+wot-mods/dist/
+wot-mods/.tools/
 
 # Python
 __pycache__/

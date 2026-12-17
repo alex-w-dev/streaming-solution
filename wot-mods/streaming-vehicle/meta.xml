@@ -1,0 +1,6 @@
+<root>
+  <id>local.streaming_vehicle</id>
+  <version>1.0.0</version>
+  <name>Streaming vehicle</name>
+  <description>Локально сообщает панели текущий танк. Только свой клиент.</description>
+</root>

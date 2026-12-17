@@ -1,11 +1,30 @@
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import ConnectionForm from '../streaming/ConnectionForm'
 import { errorMessage, isPlatform, platformIds, platforms, streamingApi } from '../streaming/api'
 import type { Chat, Connections, Platform, PlatformReadiness, StreamStatus } from '../streaming/api'
 import { useStreamResource } from '../streaming/useStreamResource'
 import './Stream.css'
+
+type VehicleStatus = {
+  nation?: string
+  tag?: string
+  name?: string
+  level?: number
+  context?: 'hangar' | 'battle'
+  updatedAt?: string
+  imageUrl: string
+  usingDefault: boolean
+  obsUpdated: boolean
+  error?: string
+}
+
+const loadVehicle = async (signal: AbortSignal) => {
+  const response = await fetch('/api/game/vehicle', { signal, cache: 'no-store' })
+  if (!response.ok) throw new Error('Не удалось получить текущий танк')
+  return response.json() as Promise<VehicleStatus>
+}
 
 const draftKey = 'streaming:draft:v1'
 type Draft = {
@@ -182,6 +201,7 @@ export default function Stream() {
   const { data: status, error: statusError, refresh: refreshStatus } = useStreamResource(streamingApi.status, 2000)
   const { data: connections, error: connectionsError, refresh: refreshConnections } = useStreamResource(streamingApi.connections, 5000)
   const { data: chat, error: chatError } = useStreamResource(streamingApi.chat, 3000)
+  const { data: vehicle, error: vehicleError } = useStreamResource(loadVehicle, 1000)
 
   useEffect(() => {
     try {
@@ -439,6 +459,32 @@ export default function Stream() {
           {statusError && <p className="stream-error" role="alert">Не удалось обновить статус: {statusError}</p>}
           {status?.error && status.error !== actionError && <p className="stream-error" role="alert">{status.error}</p>}
           <DestinationsStatus status={status} />
+          <section className="stream-vehicle" aria-labelledby="stream-vehicle">
+            <h3 id="stream-vehicle">Текущий танк</h3>
+            {vehicleError && <p className="stream-error" role="alert">{vehicleError}</p>}
+            {vehicle?.imageUrl && (
+              <img
+                className="stream-vehicle-preview"
+                alt={vehicle.usingDefault ? 'Фон интерьера по умолчанию' : vehicle.name || 'Текущий танк'}
+                src={vehicle.imageUrl}
+              />
+            )}
+            <p className="stream-note">
+              {vehicle?.name
+                ? `${vehicle.name}${vehicle.level ? ` · ${vehicle.level} ур.` : ''} · ${vehicle.context === 'battle' ? 'бой' : 'ангар'}`
+                : 'Моды ещё не прислали танк. Показан фон по умолчанию.'}
+            </p>
+            <p className="stream-note">
+              {vehicle?.obsUpdated
+                ? 'OBS обновил фон интерьера.'
+                : 'OBS ещё не подтвердил смену фона.'}
+            </p>
+            {vehicle?.usingDefault && vehicle.name && (
+              <p className="stream-note">Для этого танка нет своего фона, стоит картинка по умолчанию.</p>
+            )}
+            {vehicle?.error && <p className="stream-error" role="alert">{vehicle.error}</p>}
+            <Link to="/backgrounds">Загрузить и заменить фоны танков</Link>
+          </section>
         </section>
 
         <section className="stream-panel stream-connections-panel" aria-labelledby="stream-connections">
