@@ -29,6 +29,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="backgrounds" element={<VehicleBackgrounds />} />
           <Route path="decals" element={<Decals />} />
         </Route>
+        <Route path="decals/hangar" element={<Decals hangar />} />
         <Route path="damage-panel" element={<DamagePanel />} />
       </Routes>
     </BrowserRouter>

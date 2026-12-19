@@ -2,16 +2,84 @@
   --stream-board: min(72rem, calc(100vw - 2rem));
 }
 
-.decals-create,
-.decals-add {
+body.decals-embedded {
+  display: block;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  background: #171922;
+}
+
+body.decals-embedded #root {
+  height: 100%;
+}
+
+.decals-hangar {
+  --stream-board: 100%;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  margin: 0;
+  padding: 0.6rem 0.75rem 0.7rem;
+  overflow: hidden;
+}
+
+.decals-hangar .stream-header {
+  margin-bottom: 0.45rem;
+}
+
+.decals-hangar h1 {
+  font-size: 1.35rem;
+}
+
+.decals-hangar .stream-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+
+.decals-hangar .decals-layout {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.decals-hangar .decals-vehicles {
+  max-height: none;
+  height: 100%;
+  overflow: auto;
+}
+
+.decals-hangar .decals-assign {
+  position: static;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.decals-hangar .decals-preview,
+.decals-hangar .decals-preview-canvas {
+  min-height: 0;
+  height: 100%;
+}
+
+.decals-hangar .decals-preview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.decals-hangar .decals-preview-canvas {
+  height: auto;
+  min-height: 12rem;
+}
+
+.decals-create {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
   align-items: end;
-}
-
-.decals-add {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
 }
 
 .decals-list,
@@ -141,6 +209,21 @@
   margin: 0;
 }
 
+.decals-choice {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.decals-choice button {
+  text-align: left;
+}
+
+.decals-choice button.is-selected {
+  outline: 1px solid var(--stream-accent);
+}
+
 .decals-dialog-preview {
   width: min(100%, 10rem);
   aspect-ratio: 1;
@@ -176,23 +259,10 @@
   height: 100%;
 }
 
-.decals select {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  color: inherit;
-  background: var(--stream-control);
-  border: 1px solid var(--stream-border);
-  border-radius: 0.45rem;
-  padding: 0.55rem 0.65rem;
-  font: inherit;
-}
-
 @media (max-width: 900px) {
   .decals-item,
   .decals-layout,
-  .decals-create,
-  .decals-add {
+  .decals-create {
     grid-template-columns: 1fr;
   }
 

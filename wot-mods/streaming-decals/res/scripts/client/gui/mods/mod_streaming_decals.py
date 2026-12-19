@@ -996,6 +996,12 @@ def init():
     BigWorld.callback(1.0, _delayed_start)
     BigWorld.callback(POLL_INTERVAL, _poll_files)
     BigWorld.callback(DUMP_INTERVAL, _schedule_dump)
+    try:
+        from gui.mods import mod_streaming_decals_ui as hangar_ui
+
+        hangar_ui.start()
+    except Exception as error:
+        print(TAG + " hangar UI error: " + _as_text(error))
     print(TAG + " loaded (entity mode)")
 
 
@@ -1010,10 +1016,22 @@ def _delayed_start():
 
 def _on_account(*_a, **_k):
     BigWorld.callback(1.0, _delayed_start)
+    try:
+        from gui.mods import mod_streaming_decals_ui as hangar_ui
+
+        hangar_ui.on_account()
+    except Exception:
+        pass
 
 
 def _on_avatar(*_a, **_k):
     BigWorld.callback(0.5, _resolve_item_ids)
+    try:
+        from gui.mods import mod_streaming_decals_ui as hangar_ui
+
+        hangar_ui.on_avatar()
+    except Exception:
+        pass
 
 
 def _on_current_vehicle(*_a, **_k):
@@ -1026,4 +1044,10 @@ def fini():
             g_currentVehicle.onChanged -= _on_current_vehicle
         except Exception:
             pass
+    try:
+        from gui.mods import mod_streaming_decals_ui as hangar_ui
+
+        hangar_ui.stop()
+    except Exception:
+        pass
     print(TAG + " finalized")

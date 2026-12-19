@@ -68,10 +68,10 @@ $servicePath = Join-Path $profileRoot 'service.json'
 $aitumPath = Join-Path $profileRoot 'aitum.json'
 $streamEncoderPath = Join-Path $profileRoot 'streamEncoder.json'
 $wsPath = Join-Path $obsRoot 'plugin_config\obs-websocket\config.json'
-# Gold standard for this route: 1080p30 H.264. Vertical goes only to YouTube,
-# so it uses YouTube's recommended 14 Mbps. Horizontal is copied to YouTube,
-# Twitch and VK, so it stays at 10 Mbps.
-$horizontalBitrate = 10000
+# Gold standard for this route: 1080p30 H.264 at YouTube's recommended 14 Mbps.
+# Horizontal and vertical frames have the same pixel count, so both outputs use
+# the same bitrate. Twitch is expected to stay off while this value is in use.
+$horizontalBitrate = 14000
 $verticalBitrate = 14000
 
 if (-not $WhatIfPreference -and (Get-Process -Name obs64,obs32 -ErrorAction SilentlyContinue)) {
@@ -173,16 +173,27 @@ $verticalEncoders = @($vertical.video_encoders)
 if ($verticalEncoders.Count -lt 1 -or -not $verticalEncoders[0].video_encoder_settings) {
     throw 'Aitum vertical output has no video encoder settings.'
 }
-$verticalSettings = $verticalEncoders[0].video_encoder_settings
-if ($verticalSettings.bitrate -ne $verticalBitrate -or
-    $verticalSettings.max_bitrate -ne $verticalBitrate -or
-    $verticalSettings.rate_control -cne 'cbr' -or
-    $verticalSettings.keyint_sec -ne 2) {
-    Set-Field $verticalSettings 'bitrate' $verticalBitrate
-    Set-Field $verticalSettings 'max_bitrate' $verticalBitrate
-    Set-Field $verticalSettings 'rate_control' 'cbr'
-    Set-Field $verticalSettings 'keyint_sec' 2
-    $changes[$aitumPath] = $aitum
+
+foreach ($output in @($aitum.outputs | Where-Object { $_.type -ceq 'stream' })) {
+    foreach ($encoder in @($output.video_encoders)) {
+        $settings = $encoder.video_encoder_settings
+        if (-not $settings) { continue }
+        $targetBitrate = if ($encoder.canvas -ceq $vertical.canvas -or $output.canvas -ceq $vertical.canvas) {
+            $verticalBitrate
+        } else {
+            $horizontalBitrate
+        }
+        if ($settings.bitrate -ne $targetBitrate -or
+            $settings.max_bitrate -ne $targetBitrate -or
+            $settings.rate_control -cne 'cbr' -or
+            $settings.keyint_sec -ne 2) {
+            Set-Field $settings 'bitrate' $targetBitrate
+            Set-Field $settings 'max_bitrate' $targetBitrate
+            Set-Field $settings 'rate_control' 'cbr'
+            Set-Field $settings 'keyint_sec' 2
+            $changes[$aitumPath] = $aitum
+        }
+    }
 }
 
 if ($ws.server_port -ne 4455 -or $ws.server_host -ne '127.0.0.1' -or

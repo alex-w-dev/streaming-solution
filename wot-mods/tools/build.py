@@ -42,7 +42,16 @@ MODS = (
         "config_name": "streaming_decals",
         "entry": "mod_streaming_decals.py",
     },
+    {
+        "id": "streaming-svetofor",
+        "package": "streaming_svetofor_1.0.0.mtmod",
+        "config_name": "streaming_svetofor",
+        "entry": "mod_streaming_svetofor.py",
+    },
 )
+
+ORIGINAL_SVETOFOR = "svetofor.mtmod"
+DISABLED_SVETOFOR = "svetofor.mtmod.off"
 
 
 def _mod_dir(mod):
@@ -130,6 +139,104 @@ def _remove_installed(manifest):
             print("Удалён " + path)
 
 
+def _svetofor_paths(target_mods):
+    return (
+        os.path.join(target_mods, ORIGINAL_SVETOFOR),
+        os.path.join(target_mods, DISABLED_SVETOFOR),
+    )
+
+
+def _disable_original_svetofor(target_mods):
+    original, disabled = _svetofor_paths(target_mods)
+    if os.path.isfile(original):
+        if os.path.isfile(disabled):
+            os.remove(disabled)
+        os.rename(original, disabled)
+        print("Оригинальный светофор отключён: " + disabled)
+        return disabled
+    if os.path.isfile(disabled):
+        print("Оригинальный светофор уже отключён: " + disabled)
+        return disabled
+    return None
+
+
+def _restore_original_svetofor(manifest):
+    disabled = (manifest or {}).get("disabledOriginal")
+    if not disabled:
+        return
+    original = disabled[: -len(".off")] if disabled.endswith(".off") else None
+    if not original:
+        return
+    if os.path.isfile(disabled) and not os.path.isfile(original):
+        os.rename(disabled, original)
+        print("Оригинальный светофор возвращён: " + original)
+
+
+def _seed_svetofor_config(config_target):
+    if os.path.isfile(config_target):
+        return False
+    source = os.path.join(_mod_dir({"id": "streaming-svetofor"}), "config.json")
+    data = {}
+    if os.path.isfile(source):
+        with open(source, "rb") as handle:
+            loaded = json.loads(handle.read().decode("utf-8"))
+        if isinstance(loaded, dict):
+            data.update(loaded)
+    legacy = os.path.join(configs_dir(), "svetofor_config.json")
+    if os.path.isfile(legacy):
+        with open(legacy, "rb") as handle:
+            loaded = json.loads(handle.read().decode("utf-8"))
+        if isinstance(loaded, dict):
+            for key in ("x", "y", "scale"):
+                if loaded.get(key) is not None:
+                    data[key] = loaded.get(key)
+    parent = os.path.dirname(config_target)
+    if not os.path.isdir(parent):
+        os.makedirs(parent)
+    with open(config_target, "wb") as handle:
+        handle.write(json.dumps(data, indent=2, ensure_ascii=True).encode("utf-8"))
+    return True
+
+
+def _cleanup_decals_legacy_ui(root, version):
+    stale_config = os.path.join(configs_dir(root), "res_map", "streaming_decals.json")
+    if os.path.isfile(stale_config):
+        os.remove(stale_config)
+        print("Удалён старый res_map декалей")
+
+    target_root = res_mods_dir(root, version)
+    for relative in (
+        os.path.join("gui", "maps", "streaming_decals"),
+        os.path.join("gui", "gameface", "mods", "StreamingDecals"),
+    ):
+        folder = os.path.join(target_root, relative)
+        if os.path.isdir(folder):
+            shutil.rmtree(folder)
+            print("Удалены старые файлы UI декалей: " + folder)
+
+    map_path = os.path.join(target_root, "gui", "unbound", "gen", "res_map.json")
+    if not os.path.isfile(map_path):
+        return
+    with open(map_path, "rb") as handle:
+        resource_map = json.loads(handle.read().decode("utf-8"))
+    stale = []
+    for key, item in resource_map.items():
+        if not isinstance(item, dict):
+            continue
+        path = str(item.get("path") or "")
+        if "gui/gameface/mods/StreamingDecals/" in path:
+            stale.append(key)
+    if not stale:
+        return
+    for key in stale:
+        resource_map.pop(key, None)
+    ordered = [resource_map[key] for key in sorted(resource_map, key=lambda item: int(item, 16))]
+    resource_map = dict((format(index, "x"), item) for index, item in enumerate(ordered))
+    with open(map_path, "wb") as handle:
+        handle.write(json.dumps(resource_map, ensure_ascii=True, separators=(",", ":")).encode("utf-8"))
+    print("Из res_map убраны старые страницы декалей")
+
+
 def _install_decals_assets(root, version, installed):
     mod = next(item for item in MODS if item["id"] == "streaming-decals")
     config_folder = os.path.join(configs_dir(root), mod["config_name"])
@@ -200,6 +307,48 @@ def _install_decals_assets(root, version, installed):
     return installed
 
 
+CEF_FLAG = b"\x45\x32\xF6\xEB\x03\x41\xB6\x01"
+CEF_FLAG_OFF = b"\x45\x32\xF6\xEB\x03\x41\xB6\x00"
+
+
+def _cef_exe(root):
+    return os.path.join(root, "win64", "cef_browser_process.exe")
+
+
+def _patch_cef_whitelist(root):
+    path = _cef_exe(root)
+    if not os.path.isfile(path):
+        print("Браузер клиента не найден: " + path)
+        return
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data.count(CEF_FLAG_OFF) == 1 and data.count(CEF_FLAG) == 0:
+        print("Проверка адресов встроенного браузера уже снята")
+        return
+    if data.count(CEF_FLAG) != 1:
+        raise RuntimeError("Не найден флаг белого списка встроенного браузера")
+    backup = path + ".streaming_decals.bak"
+    if not os.path.isfile(backup):
+        with open(backup, "wb") as handle:
+            handle.write(data)
+    with open(path, "wb") as handle:
+        handle.write(data.replace(CEF_FLAG, CEF_FLAG_OFF, 1))
+    print("Снята проверка адресов встроенного браузера")
+
+
+def _restore_cef_whitelist(root):
+    path = _cef_exe(root)
+    backup = path + ".streaming_decals.bak"
+    if not os.path.isfile(backup):
+        return
+    with open(backup, "rb") as handle:
+        data = handle.read()
+    with open(path, "wb") as handle:
+        handle.write(data)
+    os.remove(backup)
+    print("Возвращён исходный браузер клиента")
+
+
 def install():
     root = game_dir()
     if not os.path.isdir(root):
@@ -225,7 +374,10 @@ def install():
         config_target = os.path.join(config_folder, "config.json")
         config_source = os.path.join(_mod_dir(mod), "config.json")
         if not os.path.isfile(config_target):
-            shutil.copy2(config_source, config_target)
+            if mod["id"] == "streaming-svetofor":
+                _seed_svetofor_config(config_target)
+            else:
+                shutil.copy2(config_source, config_target)
             installed.append(config_target)
         elif previous:
             for path in previous.get("files") or []:
@@ -234,12 +386,16 @@ def install():
         print("Установлен " + destination)
 
     installed = _install_decals_assets(root, version, installed)
+    _cleanup_decals_legacy_ui(root, version)
+    _patch_cef_whitelist(root)
+    disabled_original = _disable_original_svetofor(target_mods)
 
     _write_manifest(
         {
             "gameDir": root,
             "gameVersion": version,
             "files": installed,
+            "disabledOriginal": disabled_original,
         }
     )
     print("Версия клиента: " + version)
@@ -263,9 +419,17 @@ def update():
 def uninstall():
     manifest = _read_manifest()
     _remove_installed(manifest)
+    _restore_original_svetofor(manifest)
+    root = (manifest or {}).get("gameDir") or game_dir()
+    try:
+        version = (manifest or {}).get("gameVersion") or client_version(root)
+        _cleanup_decals_legacy_ui(root, version)
+    except Exception:
+        pass
+    _restore_cef_whitelist(root)
     if os.path.isfile(MANIFEST_PATH):
         os.remove(MANIFEST_PATH)
-    print("Свои моды удалены. Чужие файлы не трогал.")
+    print("Свои моды удалены. Оригинальный светофор возвращён, если он был отключён.")
 
 
 def status():

@@ -1,0 +1,6 @@
+<root>
+  <id>local.streaming_svetofor</id>
+  <version>1.0.0</version>
+  <name>Streaming svetofor</name>
+  <description>Локальный индикатор угрозы в бою: красный кружок при враге в 50 м, жёлтый при простреле вне сектора корпуса.</description>
+</root>

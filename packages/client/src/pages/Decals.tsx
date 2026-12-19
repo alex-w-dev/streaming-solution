@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { errorMessage } from '../streaming/api'
@@ -84,7 +84,7 @@ function slotLabel(slot: HangarSlot) {
   return `${partLabels[slot.part] || slot.part}${tags ? ` · ${tags}` : ''} · ${slot.slotId}`
 }
 
-export default function Decals() {
+export default function Decals({ hangar = false }: { hangar?: boolean }) {
   const { data, error, refresh } = useStreamResource(loadStatus, 1500)
   const [busy, setBusy] = useState('')
   const [actionError, setActionError] = useState('')
@@ -97,6 +97,17 @@ export default function Decals() {
   const [slotFilter, setSlotFilter] = useState<'all' | 'square' | 'rect'>(
     'square',
   )
+
+  useEffect(() => {
+    if (!hangar) return
+    const previousTitle = document.title
+    document.title = 'Декали'
+    document.body.classList.add('decals-embedded')
+    return () => {
+      document.title = previousTitle
+      document.body.classList.remove('decals-embedded')
+    }
+  }, [hangar])
 
   const hangarVehicles = data?.hangar.vehicles ?? []
   const selected =
@@ -307,15 +318,16 @@ export default function Decals() {
   }
 
   return (
-    <main className="stream decals">
+    <main className={hangar ? 'stream decals decals-hangar' : 'stream decals'}>
       <header className="stream-header">
         <div>
-          <p className="stream-eyebrow">Панель управления</p>
+          <p className="stream-eyebrow">{hangar ? 'Ангар' : 'Панель управления'}</p>
           <h1>Декали</h1>
         </div>
-        <Link to="/stream">К трансляции</Link>
+        {!hangar && <Link to="/stream">К трансляции</Link>}
       </header>
 
+      {!hangar && (
       <section className="stream-panel" aria-labelledby="decals-help">
         <h2 id="decals-help">Как это работает</h2>
         {error && (
@@ -348,7 +360,9 @@ export default function Decals() {
             : 'Запустите клиент и зайдите в ангар, чтобы увидеть танки и слоты.'}
         </p>
       </section>
+      )}
 
+      {!hangar && (
       <section className="stream-panel" aria-labelledby="decals-library">
         <h2 id="decals-library">Библиотека декалей</h2>
         <form className="decals-create" onSubmit={(event) => void createDecal(event)}>
@@ -458,11 +472,24 @@ export default function Decals() {
           ))}
         </ul>
       </section>
+      )}
 
       <section className="stream-panel" aria-labelledby="decals-hangar">
         <h2 id="decals-hangar">Установка на танк</h2>
+        {hangar && error && (
+          <p className="stream-error" role="alert">
+            {error}
+          </p>
+        )}
+        {hangar && actionError && selectedSlot == null && (
+          <p className="stream-error" role="alert">
+            {actionError}
+          </p>
+        )}
         <p className="stream-note">
-          Чтобы увидеть результат, выбранный танк должен стоять в ангаре.
+          {hangar
+            ? 'Нажмите место на модели и выберите декаль. Сохранение сразу применяется к танку в ангаре.'
+            : 'Чтобы увидеть результат, выбранный танк должен стоять в ангаре.'}
         </p>
         {!hangarVehicles.length && (
           <p className="stream-note">Список ангара пока пуст.</p>
@@ -607,15 +634,9 @@ export default function Decals() {
                 )?.name || 'декаль'}
               </p>
             )}
-            <label className="stream-field">
+            <div className="stream-field">
               Декаль
-              <select
-                value={editorDecal}
-                disabled={Boolean(busy)}
-                autoFocus
-                onChange={(event) => setEditorDecal(event.target.value)}
-              >
-                <option value="">Выберите декаль</option>
+              <div className="decals-choice" role="listbox" aria-label="Декаль">
                 {(data?.decals ?? [])
                   .filter(
                     (decal) =>
@@ -627,12 +648,20 @@ export default function Decals() {
                       ),
                   )
                   .map((decal) => (
-                    <option key={decal.id} value={decal.id}>
+                    <button
+                      key={decal.id}
+                      type="button"
+                      role="option"
+                      aria-selected={editorDecal === decal.id}
+                      className={editorDecal === decal.id ? 'is-selected' : undefined}
+                      disabled={Boolean(busy)}
+                      onClick={() => setEditorDecal(decal.id)}
+                    >
                       {decal.name}
-                    </option>
+                    </button>
                   ))}
-              </select>
-            </label>
+              </div>
+            </div>
             {data?.decals.find((item) => item.id === editorDecal)?.previewUrl && (
               <img
                 className="decals-dialog-preview"
