@@ -12,6 +12,8 @@ import { DamageController } from './game/damage.controller';
 import { DamageService } from './game/damage.service';
 import { VehicleController } from './game/vehicle.controller';
 import { VehicleService } from './game/vehicle.service';
+import { DecalsController } from './game/decals.controller';
+import { DecalsService } from './game/decals.service';
 
 @Module({
   imports: [StreamingModule],
@@ -21,6 +23,7 @@ import { VehicleService } from './game/vehicle.service';
     GameController,
     VehicleController,
     DamageController,
+    DecalsController,
   ],
   providers: [
     AppService,
@@ -30,6 +33,7 @@ import { VehicleService } from './game/vehicle.service';
     LocalGameGuard,
     VehicleService,
     DamageService,
+    DecalsService,
   ],
 })
 export class AppModule {}

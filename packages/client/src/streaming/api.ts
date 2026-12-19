@@ -1,7 +1,7 @@
 export const platforms = {
   youtube: 'YouTube',
   twitch: 'Twitch',
-  vk: 'VK Видео',
+  vk: 'VK Live',
 }
 
 export type Platform = keyof typeof platforms
@@ -98,6 +98,56 @@ export type Chat = {
   }[]
 }
 
+export type ActiveStreamSupports = {
+  description: boolean
+  tags: boolean
+  category: boolean
+  thumbnail: boolean
+}
+
+export type ActiveStreamDetails = {
+  platform: Platform
+  connected: boolean
+  live: boolean
+  url?: string
+  videoId?: string
+  title?: string
+  description?: string
+  tags?: string[]
+  category?: string
+  thumbnailUrl?: string
+  message?: string
+  supports: ActiveStreamSupports
+}
+
+export type ActiveStreamsResponse = {
+  platforms: ActiveStreamDetails[]
+}
+
+export type ActiveStreamUpdate = {
+  title: string
+  description: string
+  tags: string[]
+  category: string
+  coverId?: string
+}
+
+export type ActiveStreamsUpdate = ActiveStreamUpdate & {
+  destinations?: Platform[]
+  platforms?: Partial<Record<Platform, { tags?: string[]; category?: string }>>
+}
+
+export type ActiveUpdateResult = {
+  ok: boolean
+  error?: string
+}
+
+export type CategoryOption = {
+  id: string
+  name: string
+  type?: string
+}
+
 async function request(path: string, init?: RequestInit, timeoutMs = 15_000): Promise<Response> {
   const timeout = AbortSignal.timeout(timeoutMs)
   let response: Response
@@ -155,6 +205,28 @@ export const streamingApi = {
   },
   coverUrl: (id: string) => `${apiBase}/cover/${encodeURIComponent(id)}`,
   oauthUrl: (platform: Platform) => `${apiBase}/oauth/${platform}`,
+  activeStreams: () =>
+    request('/active', { cache: 'no-store' }, 60_000).then(
+      (response) => response.json() as Promise<ActiveStreamsResponse>,
+    ),
+  updateActiveStream: (platform: Platform, body: ActiveStreamUpdate) =>
+    post(`/active/${platform}`, body, 60_000).then(
+      (response) => response.json() as Promise<{ platform: ActiveStreamDetails }>,
+    ),
+  updateActiveStreams: (body: ActiveStreamsUpdate) =>
+    post('/active', body, 90_000).then(
+      (response) =>
+        response.json() as Promise<{
+          results: Partial<Record<Platform, ActiveUpdateResult>>
+          platforms: ActiveStreamDetails[]
+        }>,
+    ),
+  listCategories: (platform: Platform, query = '') => {
+    const params = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''
+    return request(`/categories/${platform}${params}`, { cache: 'no-store' }, 30_000).then(
+      (response) => response.json() as Promise<{ categories: CategoryOption[] }>,
+    )
+  },
 }
 
 export function errorMessage(error: unknown): string {

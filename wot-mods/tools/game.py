@@ -53,5 +53,11 @@ def mods_dir(root=None, version=None):
     return os.path.join(root, "mods", version)
 
 
+def res_mods_dir(root=None, version=None):
+    root = root or game_dir()
+    version = version or client_version(root)
+    return os.path.join(root, "res_mods", version)
+
+
 def configs_dir(root=None):
     return os.path.join(root or game_dir(), "mods", "configs")

@@ -60,6 +60,35 @@ export class StreamingController {
     return this.streaming.status();
   }
 
+  @Get('categories/:platform')
+  listCategories(
+    @Param('platform') platform: string,
+    @Query('q') query: unknown,
+  ) {
+    return this.streaming.listCategories(
+      platform,
+      typeof query === 'string' ? query : '',
+    );
+  }
+
+  @Get('active')
+  activeStreams() {
+    return this.streaming.activeStreams();
+  }
+
+  @Post('active')
+  updateActiveStreams(@Body() body: Record<string, unknown> | null) {
+    return this.streaming.updateActiveStreams(body);
+  }
+
+  @Post('active/:platform')
+  updateActiveStream(
+    @Param('platform') platform: string,
+    @Body() body: Record<string, unknown> | null,
+  ) {
+    return this.streaming.updateActiveStream(platform, body);
+  }
+
   @Post('prepare')
   prepare(@Body() body: Record<string, unknown> | null) {
     return this.streaming.prepare(body);

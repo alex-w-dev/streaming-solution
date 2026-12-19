@@ -374,6 +374,175 @@ export class StreamingService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  async listCategories(platform: string, query = '') {
+    if (!isDestination(platform))
+      throw new BadRequestException('Неизвестная площадка');
+    try {
+      return {
+        categories: await this.platforms.listCategories(
+          platform,
+          text(query || '', 100, 'Поиск'),
+        ),
+      };
+    } catch (error) {
+      if (error instanceof PlatformError)
+        throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
+
+  async activeStreams() {
+    const platforms = await Promise.all(
+      destinations.map(async (platform) => {
+        try {
+          return await this.platforms.activeDetails(platform);
+        } catch (error) {
+          return {
+            platform,
+            connected: Boolean(
+              this.accounts[platform]?.accessToken ||
+                this.accounts[platform]?.refreshToken,
+            ),
+            live: false,
+            message: knownFailure(error, 'Не удалось получить состояние эфира'),
+            supports: {
+              description: platform === 'youtube',
+              tags: platform === 'youtube' || platform === 'twitch',
+              category: true,
+              thumbnail: platform === 'youtube',
+            },
+          };
+        }
+      }),
+    );
+    return { platforms };
+  }
+
+  private activeMetadata(input: Record<string, unknown> | null) {
+    if (!input || !Array.isArray(input.tags) || input.tags.length > 30)
+      throw new BadRequestException('Укажите не более 30 тегов');
+    const title = text(input.title, 150, 'Название');
+    if (!title) throw new BadRequestException('Введите название стрима');
+    const cover = input.coverId
+      ? this.storage.loadCover(text(input.coverId, 50, 'Обложка'))
+      : null;
+    if (input.coverId && !cover)
+      throw new NotFoundException(
+        'Обложка больше недоступна, загрузите её заново',
+      );
+    return {
+      data: {
+        title,
+        description: text(input.description ?? '', 5000, 'Описание'),
+        tags: [
+          ...new Set(
+            input.tags.map((tag) => text(tag, 100, 'Тег')).filter(Boolean),
+          ),
+        ],
+        category: text(input.category ?? '', 100, 'Категория'),
+      },
+      cover: cover ?? undefined,
+      coverId:
+        typeof input.coverId === 'string' && input.coverId
+          ? input.coverId
+          : undefined,
+    };
+  }
+
+  async updateActiveStream(
+    platform: string,
+    input: Record<string, unknown> | null,
+  ) {
+    if (!isDestination(platform))
+      throw new BadRequestException('Неизвестная площадка');
+    const { data, cover } = this.activeMetadata(input);
+    try {
+      await this.platforms.updateMetadata(
+        platform,
+        data,
+        platform === 'youtube' ? cover : undefined,
+      );
+    } catch (error) {
+      if (error instanceof PlatformError)
+        throw new BadRequestException(error.message);
+      throw error;
+    }
+    const details = await this.platforms.activeDetails(platform);
+    return { platform: details };
+  }
+
+  private platformOverrides(
+    input: Record<string, unknown> | null,
+    platform: Destination,
+    fallback: { tags: string[]; category: string },
+  ) {
+    const entry =
+      input &&
+      typeof input.platforms === 'object' &&
+      input.platforms &&
+      typeof (input.platforms as Record<string, unknown>)[platform] === 'object'
+        ? ((input.platforms as Record<string, Record<string, unknown>>)[
+            platform
+          ] ?? null)
+        : null;
+    const tags = Array.isArray(entry?.tags)
+      ? [
+          ...new Set(
+            entry.tags.map((tag) => text(tag, 100, 'Тег')).filter(Boolean),
+          ),
+        ]
+      : fallback.tags;
+    const category =
+      entry && 'category' in entry
+        ? text(entry.category ?? '', 100, 'Категория')
+        : fallback.category;
+    return { tags, category };
+  }
+
+  async updateActiveStreams(input: Record<string, unknown> | null) {
+    const selected =
+      input && Array.isArray(input.destinations) && input.destinations.length
+        ? [...new Set(input.destinations)].filter(isDestination)
+        : [...destinations];
+    if (!selected.length)
+      throw new BadRequestException('Выберите хотя бы одну площадку');
+    const { data, cover } = this.activeMetadata({
+      ...input,
+      tags: Array.isArray(input?.tags) ? input.tags : [],
+    });
+    const results = await Promise.all(
+      selected.map(async (platform) => {
+        try {
+          const overrides = this.platformOverrides(input, platform, data);
+          await this.platforms.updateMetadata(
+            platform,
+            {
+              title: data.title,
+              description: platform === 'youtube' ? data.description : '',
+              tags: platform === 'vk' ? [] : overrides.tags,
+              category: overrides.category,
+            },
+            platform === 'youtube' ? cover : undefined,
+          );
+          return [platform, { ok: true as const }] as const;
+        } catch (error) {
+          return [
+            platform,
+            {
+              ok: false as const,
+              error: knownFailure(error, 'Не удалось обновить эфир'),
+            },
+          ] as const;
+        }
+      }),
+    );
+    const platformsState = await this.activeStreams();
+    return {
+      results: Object.fromEntries(results),
+      platforms: platformsState.platforms,
+    };
+  }
+
   private ensureConnectionsEditable() {
     if (this.session || this.operation)
       throw new ConflictException('Сначала завершите текущую сессию');

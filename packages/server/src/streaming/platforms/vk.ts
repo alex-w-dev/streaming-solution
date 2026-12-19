@@ -1,5 +1,7 @@
 import { ChatRing, frames, pause, timestamp, watchdog } from './chat';
 import {
+  type ActiveStreamDetails,
+  type CategoryOption,
   encoderIngest,
   endpoint,
   json,
@@ -18,6 +20,11 @@ interface Channel {
   url?: string;
   status?: 'online' | 'offline' | 'wait';
   web_socket_channels?: { chat?: string; limited_chat?: string };
+  stream?: {
+    title?: string;
+    category?: { id?: string; title?: string };
+  };
+  title?: string;
 }
 
 interface Category {
@@ -91,7 +98,7 @@ export class VK {
       (data?.channels?.length === 1 ? data.channels[0].url : undefined);
     if (!channel || !/^[\p{L}\p{N}_.-]+$/u.test(channel))
       throw new PlatformError(
-        'VK Видео Live: у подключённого аккаунта нет основного канала',
+        'VK Live: у подключённого аккаунта нет основного канала',
       );
     return channel;
   }
@@ -102,7 +109,7 @@ export class VK {
         exists: false,
         needsCreate: false,
         canStart: false,
-        message: 'Сначала войдите через VK Видео',
+        message: 'Сначала войдите через VK Live',
       };
     const channel = await this.channelUrl();
     const details = await this.call<{ channel?: Channel }>(
@@ -117,9 +124,44 @@ export class VK {
       canStart: true,
       live,
       message: live
-        ? 'VK Видео уже в эфире'
-        : 'VK Видео начинает эфир по сигналу, отдельное создание не нужно',
+        ? 'VK Live уже в эфире'
+        : 'VK Live начинает эфир по сигналу, отдельное создание не нужно',
       url: `https://live.vkvideo.ru/${encodeURIComponent(channel)}`,
+    };
+  }
+
+  async activeDetails(): Promise<ActiveStreamDetails> {
+    const supports = {
+      description: false,
+      tags: false,
+      category: true,
+      thumbnail: false,
+    } as const;
+    if (!this.connected())
+      return {
+        platform: 'vk',
+        connected: false,
+        live: false,
+        message: 'Сначала войдите через VK Live',
+        supports,
+      };
+    const channel = await this.channelUrl();
+    const details = await this.call<{ channel?: Channel }>(
+      'проверка эфира',
+      'channel',
+      { channel_url: channel },
+    );
+    const info = details?.channel;
+    const live = info?.status === 'online';
+    return {
+      platform: 'vk',
+      connected: true,
+      live,
+      title: info?.stream?.title || info?.title,
+      category: info?.stream?.category?.title || info?.stream?.category?.id,
+      message: live ? 'VK Live уже в эфире' : 'VK Live сейчас не в эфире',
+      url: `https://live.vkvideo.ru/${encodeURIComponent(channel)}`,
+      supports,
     };
   }
 
@@ -132,7 +174,7 @@ export class VK {
     ).catch((error: unknown) => {
       if (error instanceof PlatformError && error.status === 403)
         throw new PlatformError(
-          'VK Видео Live: войдите владельцем канала и разрешите чтение ключа трансляции (channel:credentials)',
+          'VK Live: войдите владельцем канала и разрешите чтение ключа трансляции (channel:credentials)',
         );
       throw error;
     });
@@ -168,12 +210,51 @@ export class VK {
       if (matches.length === 1) return matches[0];
     }
     throw new PlatformError(
-      'VK Видео Live: укажите точное название или числовой ID категории VK',
+      'VK Live: укажите точное название или числовой ID категории VK',
     );
+  }
+
+  async listCategories(query = ''): Promise<CategoryOption[]> {
+    if (!this.connected())
+      throw new PlatformError('VK Live: сначала войдите через VK Live');
+    const needle = query.trim();
+    const results = await Promise.all(
+      (['game', 'irl'] as const).map((type) =>
+        this.call<{ categories?: Category[] }>(
+          'поиск категории',
+          'category/search',
+          {
+            ...(needle ? { query: needle } : {}),
+            limit: '50',
+            type,
+          },
+        ),
+      ),
+    );
+    const seen = new Set<string>();
+    const categories: CategoryOption[] = [];
+    for (const result of results) {
+      for (const entry of result?.categories ?? []) {
+        if (!entry?.id || seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        categories.push({
+          id: entry.id,
+          name: entry.title,
+          type: entry.type,
+        });
+      }
+    }
+    return categories.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }
 
   async prepare(metadata: Metadata) {
     if (!this.connected()) return;
+    await this.updateMetadata(metadata);
+  }
+
+  async updateMetadata(metadata: Metadata) {
+    if (!this.connected())
+      throw new PlatformError('VK Live: сначала войдите через VK Live');
     const channel = await this.channelUrl();
     const name = metadata.category.trim();
     if (!name) {
@@ -206,7 +287,7 @@ export class VK {
     if (!this.connected())
       return {
         state: 'waiting',
-        message: 'Подключите VK Видео Live для проверки эфира и чата',
+        message: 'Подключите VK Live для проверки эфира и чата',
         url: 'https://live.vkvideo.ru/',
       };
     const channel = await this.channelUrl();
@@ -228,8 +309,8 @@ export class VK {
       state: 'waiting',
       message:
         details?.channel?.status === 'wait'
-          ? 'VK Видео Live приостановил эфир из-за отсутствия сигнала'
-          : 'VK Видео Live ещё не подтвердил эфир',
+          ? 'VK Live приостановил эфир из-за отсутствия сигнала'
+          : 'VK Live ещё не подтвердил эфир',
       url,
     };
   }

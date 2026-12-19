@@ -68,8 +68,7 @@ _last_key = None
 _callback_id = None
 _bound_ctrl = None
 _in_battle = False
-_own_states = {}
-_left_own = False
+_states_by_vehicle = {}
 
 
 def _as_text(value):
@@ -175,11 +174,31 @@ def _is_observer(player):
     return bool(_called(player, "isObserver"))
 
 
+def _alive_flag(player):
+    value = getattr(player, "isVehicleAlive", None)
+    if callable(value):
+        try:
+            return bool(value())
+        except Exception:
+            return True
+    if value is None:
+        return True
+    return bool(value)
+
+
 def _viewed(player, ctrl):
     own_id = getattr(player, "playerVehicleID", None) if player is not None else None
     view_id = None
     vehicle = None
     observing = _is_observer(player)
+    if player is not None and not observing and _alive_flag(player) and own_id:
+        vehicle = _entity(own_id)
+        if vehicle is None:
+            vehicle = _called(player, "getVehicleAttached")
+        if vehicle is None:
+            vehicle = getattr(player, "vehicle", None)
+        if vehicle is not None:
+            return vehicle, getattr(vehicle, "id", own_id), own_id, observing
     if observing:
         view_id = _called(player, "getObservedVehicleID") or getattr(player, "observedVehicleID", None)
         vehicle = _entity(view_id)
@@ -278,14 +297,14 @@ def _device_ids(descriptor):
 
 
 def _cache_devices(ctrl):
-    states = {}
     view = _view_state()
     if ctrl is None or view is None:
-        return states
+        return None
     try:
         cached = ctrl.getStateValue(view.DEVICES)
     except Exception:
-        cached = None
+        return None
+    states = {}
     if not cached:
         return states
     for item in cached:
@@ -297,27 +316,72 @@ def _cache_devices(ctrl):
     return states
 
 
-def _own_view(view_id, own_id, observing):
-    return (not observing) and bool(view_id) and bool(own_id) and view_id == own_id
+def _same_id(left, right):
+    if not left or not right:
+        return False
+    try:
+        return int(left) == int(right)
+    except Exception:
+        return left == right
 
 
-def _device_states(player, ctrl, view_id, own_id, observing):
-    global _own_states, _left_own
-    cached = _cache_devices(ctrl)
-    if not _own_view(view_id, own_id, observing):
-        _left_own = True
-        return cached
+def _own_view(vehicle, own_id, observing):
+    if observing or vehicle is None:
+        return False
+    return _same_id(getattr(vehicle, "id", None), own_id)
+
+
+def _player_device_states(player):
     states = {}
-    if _left_own:
-        states.update(_own_states)
-    else:
-        raw = getattr(player, "deviceStates", None)
-        if isinstance(raw, dict):
-            for name, state in raw.iteritems():
-                states[_as_text(name)] = _state_name(state)
-    states.update(cached)
-    _own_states = dict(states)
+    raw = getattr(player, "deviceStates", None)
+    if isinstance(raw, dict):
+        for name, state in raw.iteritems():
+            states[_as_text(name)] = _state_name(state)
     return states
+
+
+def _device_states(player, ctrl, vehicle, own_id, observing):
+    vehicle_id = getattr(vehicle, "id", None) if vehicle is not None else None
+    cached = _cache_devices(ctrl)
+    if _own_view(vehicle, own_id, observing):
+        states = _player_device_states(player)
+        if cached is not None:
+            states.update(cached)
+        if vehicle_id:
+            _states_by_vehicle[int(vehicle_id)] = dict(states)
+        return states
+    # Кэш панели игры относится только к текущему танку и хранит ремонт в normal.
+    # Старые состояния другого танка или уже восстановленного модуля сюда не подмешиваем.
+    if cached is None:
+        return {}
+    if vehicle_id:
+        _states_by_vehicle[int(vehicle_id)] = dict(cached)
+    return dict(cached)
+
+
+def _view_health(ctrl):
+    view = _view_state()
+    if ctrl is None or view is None:
+        return None
+    try:
+        cached = ctrl.getStateValue(view.HEALTH)
+    except Exception:
+        return None
+    if isinstance(cached, (int, long, float)):
+        return int(cached)
+    return None
+
+
+def _view_destroyed(ctrl, health):
+    if health <= 0:
+        return True
+    view = _view_state()
+    if ctrl is None or view is None:
+        return False
+    try:
+        return ctrl.getStateValue(view.DESTROYED) is not None
+    except Exception:
+        return False
 
 
 def _repairing(ctrl):
@@ -351,25 +415,21 @@ def _repairing(ctrl):
     }
 
 
-def _health(player, vehicle, ctrl, own_view):
-    health = None
+def _health(vehicle, ctrl, own_view):
+    cached = _view_health(ctrl)
+    entity_health = None
     if vehicle is not None:
         try:
-            health = int(vehicle.health)
+            entity_health = int(vehicle.health)
         except Exception:
-            health = None
-    if health is None and own_view:
-        view = _view_state()
-        if ctrl is not None and view is not None:
-            try:
-                cached = ctrl.getStateValue(view.HEALTH)
-            except Exception:
-                cached = None
-            if isinstance(cached, (int, long, float)):
-                health = int(cached)
-    if health is None:
-        health = 0
-    return max(0, health)
+            entity_health = None
+    if own_view and cached is not None:
+        return max(0, cached)
+    if entity_health is not None:
+        return max(0, entity_health)
+    if cached is not None:
+        return max(0, cached)
+    return 0
 
 
 def _max_health(vehicle, descriptor):
@@ -398,19 +458,38 @@ def _on_fire(player, vehicle, own_view):
     return bool(checker)
 
 
-def _arena_vehicle_name(player, vehicle_id):
+def _arena_vehicle_info(player, vehicle_id):
     arena = getattr(player, "arena", None)
     vehicles = getattr(arena, "vehicles", None) if arena is not None else None
     if vehicles is None or not vehicle_id:
-        return u""
-    info = None
+        return None
     try:
         info = vehicles.get(vehicle_id) if hasattr(vehicles, "get") else vehicles[vehicle_id]
     except Exception:
         info = None
     if isinstance(info, dict):
-        return _as_unicode(info.get("name"))
-    return u""
+        return info
+    return None
+
+
+def _arena_vehicle_name(player, vehicle_id):
+    info = _arena_vehicle_info(player, vehicle_id)
+    if info is None:
+        return u""
+    return _as_unicode(info.get("name"))
+
+
+def _clan_tag(player, vehicle=None):
+    vehicle_id = getattr(vehicle, "id", None) if vehicle is not None else None
+    if not vehicle_id:
+        vehicle_id = getattr(player, "playerVehicleID", None)
+    info = _arena_vehicle_info(player, vehicle_id)
+    if info is None:
+        return u""
+    tag = _as_unicode(info.get("clanAbbrev")).strip()
+    if tag.startswith(u"[") and tag.endswith(u"]") and len(tag) > 2:
+        tag = tag[1:-1].strip()
+    return tag
 
 
 def _player_name(player, vehicle=None):
@@ -515,16 +594,21 @@ def _snapshot():
         or user_name
     )
     stats = _efficiency(player)
-    own_view = _own_view(view_id, own_id, observing)
-    if not own_view and ctrl is not None:
-        controlling_id = _called(ctrl, "getControllingVehicleID")
-        if controlling_id and view_id and controlling_id != view_id:
-            ctrl = None
-    health = _health(player, vehicle, ctrl, own_view)
+    own_view = _own_view(vehicle, own_id, observing)
+    state_ctrl = ctrl
+    if state_ctrl is not None:
+        controlling_id = _called(state_ctrl, "getControllingVehicleID")
+        vehicle_id = getattr(vehicle, "id", None)
+        if controlling_id and vehicle_id and not _same_id(controlling_id, vehicle_id):
+            state_ctrl = None
+    health = _health(vehicle, state_ctrl, own_view)
     max_health = _max_health(vehicle, descriptor) or health
     crew_active = bool(getattr(vehicle, "isCrewActive", True))
+    destroyed = _view_destroyed(state_ctrl, health)
+    if own_view and not _alive_flag(player):
+        destroyed = True
     if own_view:
-        alive = bool(getattr(player, "isVehicleAlive", health > 0 and crew_active))
+        alive = _alive_flag(player) and not destroyed
     else:
         destroyed_flag = getattr(vehicle, "isDestroyed", False)
         if callable(destroyed_flag):
@@ -532,21 +616,21 @@ def _snapshot():
                 destroyed_flag = destroyed_flag()
             except Exception:
                 destroyed_flag = False
-        alive = health > 0 and crew_active and not destroyed_flag
-    states = _device_states(player, ctrl, view_id, own_id, observing)
-    repair = _repairing(ctrl)
+        alive = health > 0 and crew_active and not destroyed_flag and not destroyed
+    states = _device_states(player, state_ctrl, vehicle, own_id, observing)
+    repair = None if destroyed else _repairing(state_ctrl)
     modules = []
     for device_id in _device_ids(descriptor):
         item = {
             "id": device_id,
-            "state": states.get(device_id, "normal"),
+            "state": "destroyed" if destroyed else states.get(device_id, "normal"),
         }
         if repair and repair["id"] == device_id:
             item["repair"] = repair["progress"]
             item["repairSeconds"] = repair["seconds"]
         modules.append(item)
     crew = []
-    crew_dead = (not crew_active) and health > 0
+    crew_dead = destroyed or ((not crew_active) and health > 0)
     for crew_id in _crew_ids(descriptor):
         state = "destroyed" if crew_dead else states.get(crew_id, "normal")
         crew.append({"id": crew_id, "state": state})
@@ -557,13 +641,14 @@ def _snapshot():
         "name": _as_unicode(user_name),
         "shortName": _as_unicode(short_name),
         "playerName": _player_name(player, vehicle),
+        "clanTag": _clan_tag(player, vehicle),
         "health": health,
         "damageDealt": stats["damageDealt"],
         "damageBlocked": stats["damageBlocked"],
         "damageAssist": stats["damageAssist"],
         "maxHealth": max_health,
         "alive": alive,
-        "destroyed": health <= 0,
+        "destroyed": destroyed,
         "crewDead": crew_dead,
         "fire": _on_fire(player, vehicle, own_view),
         "stun": _stunned(vehicle),
@@ -703,21 +788,19 @@ def _unbind_controller():
 
 
 def _start_battle(*_args, **_kwargs):
-    global _in_battle, _callback_id, _last_key, _own_states, _left_own
+    global _in_battle, _callback_id, _last_key, _states_by_vehicle
     _in_battle = True
     _last_key = None
-    _own_states = {}
-    _left_own = False
+    _states_by_vehicle = {}
     _bind_controller()
     if _callback_id is None:
         _tick()
 
 
 def _stop_battle(*_args, **_kwargs):
-    global _in_battle, _callback_id, _last_key, _own_states, _left_own
+    global _in_battle, _callback_id, _last_key, _states_by_vehicle
     _in_battle = False
-    _own_states = {}
-    _left_own = False
+    _states_by_vehicle = {}
     _unbind_controller()
     if _callback_id is not None:
         try:

@@ -9,7 +9,7 @@ import shutil
 import sys
 import zipfile
 
-from game import client_version, configs_dir, game_dir, mods_dir
+from game import client_version, configs_dir, game_dir, mods_dir, res_mods_dir
 from python27 import compile_pyc, ensure_python27
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +35,12 @@ MODS = (
         "package": "streaming_damage_1.0.0.mtmod",
         "config_name": "streaming_damage",
         "entry": "mod_streaming_damage.py",
+    },
+    {
+        "id": "streaming-decals",
+        "package": "streaming_decals_1.0.0.mtmod",
+        "config_name": "streaming_decals",
+        "entry": "mod_streaming_decals.py",
     },
 )
 
@@ -124,6 +130,76 @@ def _remove_installed(manifest):
             print("Удалён " + path)
 
 
+def _install_decals_assets(root, version, installed):
+    mod = next(item for item in MODS if item["id"] == "streaming-decals")
+    config_folder = os.path.join(configs_dir(root), mod["config_name"])
+    images_folder = os.path.join(config_folder, "images")
+    if not os.path.isdir(images_folder):
+        os.makedirs(images_folder)
+
+    assets = os.path.join(_mod_dir(mod), "assets")
+    avatar_dds = os.path.join(assets, "stream-avatar.dds")
+    avatar_png = os.path.join(assets, "stream-avatar.png")
+    avatar_jpeg = os.path.join(assets, "stream-avatar.jpeg")
+    if not os.path.isfile(avatar_dds) and os.path.isfile(avatar_jpeg):
+        from dds import convert_image
+
+        convert_image(avatar_jpeg, avatar_dds, 512)
+
+    avatar_image = os.path.join(images_folder, "avatar.dds")
+    avatar_preview = os.path.join(images_folder, "avatar.png")
+    legacy_dds = os.path.join(images_folder, "front.dds")
+    legacy_png = os.path.join(images_folder, "front.png")
+    if os.path.isfile(legacy_dds) and not os.path.isfile(avatar_image):
+        shutil.copy2(legacy_dds, avatar_image)
+        installed.append(avatar_image)
+    if os.path.isfile(legacy_png) and not os.path.isfile(avatar_preview):
+        shutil.copy2(legacy_png, avatar_preview)
+        installed.append(avatar_preview)
+    if os.path.isfile(avatar_dds) and not os.path.isfile(avatar_image):
+        shutil.copy2(avatar_dds, avatar_image)
+        installed.append(avatar_image)
+    if os.path.isfile(avatar_png) and not os.path.isfile(avatar_preview):
+        shutil.copy2(avatar_png, avatar_preview)
+        installed.append(avatar_preview)
+
+    config_path = os.path.join(config_folder, "config.json")
+    source_config = os.path.join(_mod_dir(mod), "config.json")
+    if os.path.isfile(config_path):
+        with open(config_path, "rb") as handle:
+            config = json.loads(handle.read().decode("utf-8"))
+    else:
+        config = {}
+    if not isinstance(config.get("decals"), list):
+        with open(source_config, "rb") as handle:
+            config = json.loads(handle.read().decode("utf-8"))
+        with open(config_path, "wb") as handle:
+            handle.write(json.dumps(config, indent=2, ensure_ascii=True).encode("utf-8"))
+        installed.append(config_path)
+        print("Конфиг декалей переведён на сущности")
+
+    target_root = res_mods_dir(root, version)
+    for decal in config.get("decals") or []:
+        if not isinstance(decal, dict):
+            continue
+        image_name = decal.get("image")
+        carrier = (decal.get("carrierTexture") or "").replace("\\", "/")
+        decal_id = decal.get("id") or image_name
+        if not image_name or not carrier:
+            continue
+        source = os.path.join(images_folder, image_name)
+        if not os.path.isfile(source):
+            continue
+        destination = os.path.join(target_root, *carrier.split("/"))
+        parent = os.path.dirname(destination)
+        if not os.path.isdir(parent):
+            os.makedirs(parent)
+        shutil.copy2(source, destination)
+        installed.append(destination)
+        print("Декаль %s -> %s" % (decal_id, destination))
+    return installed
+
+
 def install():
     root = game_dir()
     if not os.path.isdir(root):
@@ -156,6 +232,8 @@ def install():
                 if path == config_target:
                     installed.append(config_target)
         print("Установлен " + destination)
+
+    installed = _install_decals_assets(root, version, installed)
 
     _write_manifest(
         {

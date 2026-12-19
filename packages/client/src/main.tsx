@@ -7,7 +7,9 @@ import TestWebsocket from './pages/TestWebsocket.tsx'
 import TanksList from './pages/TanksList.tsx'
 import Battle from './pages/Battle.tsx'
 import Stream from './pages/Stream.tsx'
+import ActiveStreams from './pages/ActiveStreams.tsx'
 import VehicleBackgrounds from './pages/VehicleBackgrounds.tsx'
+import Decals from './pages/Decals.tsx'
 import DamagePanel from './pages/DamagePanel.tsx'
 
 createRoot(document.getElementById('root')!).render(
@@ -23,7 +25,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="tanks" element={<TanksList />} />
           <Route path="battle" element={<Battle />} />
           <Route path="stream" element={<Stream />} />
+          <Route path="stream/active" element={<ActiveStreams />} />
           <Route path="backgrounds" element={<VehicleBackgrounds />} />
+          <Route path="decals" element={<Decals />} />
         </Route>
         <Route path="damage-panel" element={<DamagePanel />} />
       </Routes>

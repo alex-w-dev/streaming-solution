@@ -1,5 +1,7 @@
 import { ChatRing, pause, timestamp } from './chat';
 import {
+  type ActiveStreamDetails,
+  type CategoryOption,
   type Cover,
   encoderIngest,
   endpoint,
@@ -64,8 +66,12 @@ interface Video {
   id: string;
   snippet: {
     categoryId: string;
+    title?: string;
+    description?: string;
+    tags?: string[];
     defaultLanguage?: string;
     defaultAudioLanguage?: string;
+    thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
   };
 }
 
@@ -124,6 +130,35 @@ export class YouTube {
     if (!channel?.id)
       throw new PlatformError('YouTube: не удалось определить канал аккаунта');
     return { id: channel.id, title: channel.snippet?.title || channel.id };
+  }
+
+  async listCategories(query = ''): Promise<CategoryOption[]> {
+    if (!this.connected())
+      throw new PlatformError('YouTube: сначала войдите через YouTube');
+    const result = await this.call<
+      Page<{
+        id: string;
+        snippet?: { title?: string; assignable?: boolean };
+      }>
+    >('список категорий', 'videoCategories', {
+      part: 'snippet',
+      regionCode: 'RU',
+      hl: 'ru',
+    });
+    const needle = query.trim().toLowerCase();
+    return (result.items ?? [])
+      .filter((item) => item.snippet?.assignable !== false && item.id)
+      .map((item) => ({
+        id: item.id,
+        name: item.snippet?.title || item.id,
+      }))
+      .filter(
+        (item) =>
+          !needle ||
+          item.name.toLowerCase().includes(needle) ||
+          item.id.includes(needle),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }
 
   private async get(id: string) {
@@ -349,7 +384,15 @@ export class YouTube {
     return { broadcast, streamId };
   }
 
-  async existing(): Promise<StreamPresence> {
+  private connected() {
+    const { accessToken, refreshToken } = this.oauth.credentials('youtube');
+    return Boolean(accessToken || refreshToken);
+  }
+
+  private async findUnfinished(): Promise<
+    | { ok: true; broadcast: Broadcast }
+    | { ok: false; presence: StreamPresence }
+  > {
     const saved = this.oauth.credentials('youtube');
     const found = new Map<string, Broadcast>();
     for (const status of ['active', 'upcoming'] as const)
@@ -367,25 +410,40 @@ export class YouTube {
         broadcast = undefined;
       }
     }
-    const bound = broadcasts.filter((item) => item.contentDetails?.boundStreamId);
+    const bound = broadcasts.filter(
+      (item) => item.contentDetails?.boundStreamId,
+    );
     if (!broadcast && bound.length === 1) broadcast = bound[0];
     if (!broadcast && broadcasts.length === 1) broadcast = broadcasts[0];
     if (!broadcast && (bound.length > 1 || broadcasts.length > 1))
       return {
-        exists: true,
-        needsCreate: false,
-        canStart: false,
-        message:
-          'YouTube: найдено несколько эфиров. Завершите лишние или укажите ID.',
-        url: studio,
+        ok: false,
+        presence: {
+          exists: true,
+          needsCreate: false,
+          canStart: false,
+          message:
+            'YouTube: найдено несколько эфиров. Завершите лишние или укажите ID.',
+          url: studio,
+        },
       };
     if (!broadcast)
       return {
-        exists: false,
-        needsCreate: true,
-        canStart: false,
-        message: 'На YouTube ещё нет подготовленного эфира',
+        ok: false,
+        presence: {
+          exists: false,
+          needsCreate: true,
+          canStart: false,
+          message: 'На YouTube ещё нет подготовленного эфира',
+        },
       };
+    return { ok: true, broadcast };
+  }
+
+  async existing(): Promise<StreamPresence> {
+    const found = await this.findUnfinished();
+    if (!found.ok) return found.presence;
+    const { broadcast } = found;
     this.saveConnection({ videoId: broadcast.id });
     this.save(broadcast.id);
     const live = lifecycle(broadcast) === 'live';
@@ -400,6 +458,151 @@ export class YouTube {
         : 'На YouTube уже есть подготовленный эфир',
       url: `https://studio.youtube.com/video/${broadcast.id}/livestreaming`,
     };
+  }
+
+  async activeDetails(): Promise<ActiveStreamDetails> {
+    const supports = {
+      description: true,
+      tags: true,
+      category: true,
+      thumbnail: true,
+    } as const;
+    if (!this.connected())
+      return {
+        platform: 'youtube',
+        connected: false,
+        live: false,
+        message: 'Сначала войдите через YouTube',
+        supports,
+      };
+    const found = await this.findUnfinished();
+    if (!found.ok)
+      return {
+        platform: 'youtube',
+        connected: true,
+        live: false,
+        message: found.presence.message,
+        url: found.presence.url,
+        supports,
+      };
+    const { broadcast } = found;
+    const live = lifecycle(broadcast) === 'live';
+    const result = await this.call<Page<Video>>(
+      'чтение метаданных видео',
+      'videos',
+      { part: 'snippet', id: broadcast.id },
+    );
+    const snippet = result.items?.find(
+      (item) => item.id === broadcast.id,
+    )?.snippet;
+    return {
+      platform: 'youtube',
+      connected: true,
+      live,
+      videoId: broadcast.id,
+      title: snippet?.title,
+      description: snippet?.description,
+      tags: snippet?.tags ?? [],
+      category: snippet?.categoryId,
+      thumbnailUrl:
+        snippet?.thumbnails?.high?.url || snippet?.thumbnails?.medium?.url,
+      message: live
+        ? 'На YouTube уже идёт эфир'
+        : 'На YouTube есть незавершённый эфир',
+      url: watch(broadcast.id),
+      supports,
+    };
+  }
+
+  private validateMetadata(metadata: Metadata, cover?: Cover) {
+    if ([...metadata.title].length > 100)
+      throw new PlatformError(
+        'YouTube: название должно быть не длиннее 100 символов',
+      );
+    if (Buffer.byteLength(metadata.description) > 5000)
+      throw new PlatformError(
+        'YouTube: описание должно занимать не более 5000 байт',
+      );
+    if (
+      metadata.tags
+        .map((tag) => (tag.includes(' ') ? `"${tag}"` : tag))
+        .join(',').length > 500
+    )
+      throw new PlatformError(
+        'YouTube: теги должны занимать не более 500 символов',
+      );
+    if (
+      cover &&
+      (cover.body.length > 2 * 1024 * 1024 ||
+        !/^image\/(?:jpeg|png)$/.test(cover.type))
+    )
+      throw new PlatformError(
+        'YouTube: нужна обложка JPEG или PNG размером до 2 МБ',
+      );
+  }
+
+  private async writeMetadata(
+    broadcastId: string,
+    metadata: Metadata,
+    cover?: Cover,
+  ) {
+    const result = await this.call<Page<Video>>(
+      'чтение метаданных видео',
+      'videos',
+      { part: 'snippet', id: broadcastId },
+    );
+    const existing = result.items?.find(
+      (item) => item.id === broadcastId,
+    )?.snippet;
+    if (!existing?.categoryId)
+      throw new PlatformError(
+        'YouTube: не удалось прочитать категорию подготовленного видео',
+      );
+    const requested = metadata.category.trim();
+    const categoryId =
+      requested && /^\d+$/.test(requested) ? requested : existing.categoryId;
+    await this.call(
+      'сохранение метаданных видео',
+      'videos',
+      { part: 'snippet' },
+      json('PUT', {
+        id: broadcastId,
+        snippet: {
+          categoryId,
+          defaultLanguage: existing.defaultLanguage,
+          defaultAudioLanguage: existing.defaultAudioLanguage,
+          title: metadata.title,
+          description: metadata.description,
+          tags: metadata.tags,
+        },
+      }),
+    );
+    if (cover) {
+      const url = endpoint(
+        'https://www.googleapis.com/upload/youtube/v3/',
+        'thumbnails/set',
+        { videoId: broadcastId, uploadType: 'media' },
+      );
+      await this.oauth.call('youtube', 'загрузка обложки', url, {
+        method: 'POST',
+        body: new Uint8Array(cover.body),
+        headers: { 'Content-Type': cover.type },
+      });
+    }
+  }
+
+  async updateMetadata(metadata: Metadata, cover?: Cover) {
+    if (!this.connected())
+      throw new PlatformError('YouTube: сначала войдите через YouTube');
+    this.validateMetadata(metadata, cover);
+    const found = await this.findUnfinished();
+    if (!found.ok)
+      throw new PlatformError(
+        found.presence.message || 'YouTube: нет активного эфира для обновления',
+      );
+    await this.writeMetadata(found.broadcast.id, metadata, cover);
+    this.saveConnection({ videoId: found.broadcast.id });
+    this.save(found.broadcast.id);
   }
 
   async ingest() {
@@ -532,30 +735,7 @@ export class YouTube {
     automatic = false,
     create = false,
   ) {
-    if ([...metadata.title].length > 100)
-      throw new PlatformError(
-        'YouTube: название должно быть не длиннее 100 символов',
-      );
-    if (Buffer.byteLength(metadata.description) > 5000)
-      throw new PlatformError(
-        'YouTube: описание должно занимать не более 5000 байт',
-      );
-    if (
-      metadata.tags
-        .map((tag) => (tag.includes(' ') ? `"${tag}"` : tag))
-        .join(',').length > 500
-    )
-      throw new PlatformError(
-        'YouTube: теги должны занимать не более 500 символов',
-      );
-    if (
-      cover &&
-      (cover.body.length > 2 * 1024 * 1024 ||
-        !/^image\/(?:jpeg|png)$/.test(cover.type))
-    )
-      throw new PlatformError(
-        'YouTube: нужна обложка JPEG или PNG размером до 2 МБ',
-      );
+    this.validateMetadata(metadata, cover);
     let broadcast: Broadcast;
     let streamId: string;
     try {
@@ -579,52 +759,7 @@ export class YouTube {
     const ingest =
       automatic || create ? await this.streamIngest(streamId) : undefined;
     if (create) await this.ensureVerticalStream();
-    const result = await this.call<Page<Video>>(
-      'чтение метаданных видео',
-      'videos',
-      {
-        part: 'snippet',
-        id: broadcast.id,
-      },
-    );
-    const existing = result.items?.find(
-      (item) => item.id === broadcast.id,
-    )?.snippet;
-    if (!existing?.categoryId)
-      throw new PlatformError(
-        'YouTube: не удалось прочитать категорию подготовленного видео',
-      );
-    await this.call(
-      'сохранение метаданных видео',
-      'videos',
-      { part: 'snippet' },
-      json('PUT', {
-        id: broadcast.id,
-        snippet: {
-          categoryId: existing.categoryId,
-          defaultLanguage: existing.defaultLanguage,
-          defaultAudioLanguage: existing.defaultAudioLanguage,
-          title: metadata.title,
-          description: metadata.description,
-          tags: metadata.tags,
-        },
-      }),
-    );
-    if (cover) {
-      const url = endpoint(
-        'https://www.googleapis.com/upload/youtube/v3/',
-        'thumbnails/set',
-        {
-          videoId: broadcast.id,
-          uploadType: 'media',
-        },
-      );
-      await this.oauth.call('youtube', 'загрузка обложки', url, {
-        method: 'POST',
-        body: new Uint8Array(cover.body),
-        headers: { 'Content-Type': cover.type },
-      });
-    }
+    await this.writeMetadata(broadcast.id, metadata, cover);
     this.save(broadcast.id);
     return ingest;
   }

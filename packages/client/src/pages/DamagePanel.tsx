@@ -20,6 +20,7 @@ type DamageState = {
   name?: string
   shortName?: string
   playerName?: string
+  clanTag?: string
   health: number
   maxHealth: number
   damageDealt?: number
@@ -229,13 +230,20 @@ function sortModules(modules: DamagePart[]) {
   return [...modules].sort((left, right) => moduleRank(left.id) - moduleRank(right.id))
 }
 
-function iconSprite(id: string, state: PartState, kind: 'module' | 'crew') {
+function iconSprite(id: string, state: PartState, kind: 'module' | 'crew' = 'module') {
   const raw = id.replace(/\d+$/, '')
   const base = raw === 'leftTrack' || raw === 'rightTrack' ? 'chassis' : raw
   if (!iconBases.has(base)) return null
-  if (state === 'destroyed') return kind === 'crew' ? `${base}_orange` : `${base}_red`
+  if (state === 'normal') return base
+  if (kind === 'crew') return `${base}_orange`
+  if (state === 'destroyed') return `${base}_red`
   if (state === 'critical' || state === 'repaired') return `${base}_orange`
   return base
+}
+
+function clanLabel(tag?: string) {
+  const text = (tag || '').trim().replace(/^\[/, '').replace(/\]$/, '')
+  return text ? `[${text}]` : ''
 }
 
 const exampleState: DamageState = {
@@ -243,6 +251,7 @@ const exampleState: DamageState = {
   name: 'Т-34',
   shortName: 'Т-34',
   playerName: 'САНЯ_В_ЗАСВЕТЕ',
+  clanTag: 'ЗАСВЕТ',
   tag: 'R04_T-34',
   health: 180,
   maxHealth: 460,
@@ -284,6 +293,7 @@ const exampleVariants: { id: string; label: string; state: DamageState }[] = [
       name: 'Т-34',
       shortName: 'Т-34',
       playerName: 'TRACK_TEST',
+      clanTag: 'TRK',
       tag: 'R04_T-34',
       health: 300,
       maxHealth: 460,
@@ -321,6 +331,7 @@ const exampleVariants: { id: string; label: string; state: DamageState }[] = [
       name: 'Panhard EBR 105',
       shortName: 'EBR 105',
       playerName: 'WHEEL_TEST',
+      clanTag: 'WHL',
       tag: 'F01_RenaultFT',
       health: 900,
       maxHealth: 1500,
@@ -365,6 +376,7 @@ const exampleVariants: { id: string; label: string; state: DamageState }[] = [
       name: 'ИСУ-152',
       shortName: 'ИСУ-152',
       playerName: 'NO_TURRET',
+      clanTag: 'NT',
       tag: 'R01_IS',
       health: 700,
       maxHealth: 980,
@@ -402,6 +414,7 @@ const exampleVariants: { id: string; label: string; state: DamageState }[] = [
       name: 'Bat.-Châtillon 155 58',
       shortName: 'Bat.-Châtillon 155 58',
       playerName: 'LONG_NAME_TEST',
+      clanTag: 'LONGCLAN',
       tag: 'F38_Bat_Chatillon155_58',
       health: 490,
       maxHealth: 490,
@@ -510,7 +523,10 @@ function DamageBoard({ state, hit }: { state: DamageState; hit: boolean }) {
     >
       <div className="damage-main">
         <header className="damage-head">
-          <p className="damage-player">{state.playerName || 'Игрок'}</p>
+          <p className="damage-player">
+            <span>{state.playerName || 'Игрок'}</span>
+            {clanLabel(state.clanTag) ? <span className="damage-clan">{clanLabel(state.clanTag)}</span> : null}
+          </p>
           <p className="damage-tank">{state.shortName || state.name || state.tag || 'Танк'}</p>
         </header>
         <div className="damage-bar" style={healthPaint(state.health, state.maxHealth)}>

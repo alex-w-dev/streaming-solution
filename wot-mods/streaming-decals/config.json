@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "size": 512,
+  "decals": [
+    {
+      "id": "avatar",
+      "name": "Аватар стрима",
+      "image": "avatar.dds",
+      "carrierTexture": "gui/maps/vehicles/decals/projection_decals/cool/projection_decal_05.dds"
+    }
+  ],
+  "vehicles": {}
+}

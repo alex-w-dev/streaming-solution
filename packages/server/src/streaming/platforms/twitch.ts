@@ -1,5 +1,7 @@
 import { ChatRing, frames, timestamp, watchdog } from './chat';
 import {
+  type ActiveStreamDetails,
+  type CategoryOption,
   encoderIngest,
   endpoint,
   json,
@@ -109,6 +111,31 @@ export class Twitch {
     return Boolean(accessToken || refreshToken);
   }
 
+  async listCategories(query = ''): Promise<CategoryOption[]> {
+    if (!this.connected())
+      throw new PlatformError('Twitch: сначала войдите через Twitch');
+    const needle = query.trim();
+    if (needle) {
+      const result = await this.call<{
+        data?: { id: string; name: string }[];
+      }>('поиск категорий', 'search/categories', {
+        query: needle,
+        first: '50',
+      });
+      return (result.data ?? []).map((item) => ({
+        id: item.id,
+        name: item.name,
+      }));
+    }
+    const result = await this.call<{
+      data?: { id: string; name: string }[];
+    }>('топ категорий', 'games/top', { first: '50' });
+    return (result.data ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+    }));
+  }
+
   async existing(): Promise<StreamPresence> {
     if (!this.connected())
       return {
@@ -139,6 +166,63 @@ export class Twitch {
     };
   }
 
+  async activeDetails(): Promise<ActiveStreamDetails> {
+    const supports = {
+      description: false,
+      tags: true,
+      category: true,
+      thumbnail: false,
+    } as const;
+    if (!this.connected())
+      return {
+        platform: 'twitch',
+        connected: false,
+        live: false,
+        message: 'Сначала войдите через Twitch',
+        supports,
+      };
+    const identity = await this.identity();
+    const url = `https://www.twitch.tv/${identity.login}`;
+    const [streams, channels] = await Promise.all([
+      this.call<{
+        data?: {
+          user_id: string;
+          type: string;
+          title?: string;
+          game_name?: string;
+          tags?: string[];
+        }[];
+      }>('проверка эфира', 'streams', { user_id: identity.user_id }),
+      this.call<{
+        data?: {
+          title?: string;
+          game_name?: string;
+          game_id?: string;
+          tags?: string[];
+        }[];
+      }>('чтение канала', 'channels', { broadcaster_id: identity.user_id }),
+    ]);
+    const liveStream = streams.data?.find(
+      (stream) =>
+        stream.user_id === identity.user_id && stream.type === 'live',
+    );
+    const channel = channels.data?.[0];
+    const live = Boolean(liveStream);
+    return {
+      platform: 'twitch',
+      connected: true,
+      live,
+      title: liveStream?.title || channel?.title,
+      tags: liveStream?.tags ?? channel?.tags ?? [],
+      category: liveStream?.game_name || channel?.game_name || channel?.game_id,
+      message: live
+        ? 'Twitch уже в эфире'
+        : 'Twitch сейчас не в эфире',
+      url,
+      supports,
+    };
+  }
+
   async ingest() {
     const identity = await this.identity();
     if (!identity.scopes.includes('channel:read:stream_key'))
@@ -159,6 +243,12 @@ export class Twitch {
 
   async prepare(metadata: Metadata) {
     if (!this.connected()) return;
+    await this.updateMetadata(metadata);
+  }
+
+  async updateMetadata(metadata: Metadata) {
+    if (!this.connected())
+      throw new PlatformError('Twitch: сначала войдите через Twitch');
     const { user_id } = await this.identity();
     if ([...metadata.title].length > 140)
       throw new PlatformError(
@@ -197,7 +287,7 @@ export class Twitch {
       { broadcaster_id: user_id },
       json('PATCH', {
         title: metadata.title,
-        game_id: gameId,
+        ...(gameId && { game_id: gameId }),
         tags,
       }),
     );

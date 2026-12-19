@@ -1,0 +1,207 @@
+.decals {
+  --stream-board: min(72rem, calc(100vw - 2rem));
+}
+
+.decals-create,
+.decals-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.decals-add {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+.decals-list,
+.decals-vehicles,
+.decals-placements {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decals-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(9rem, 12rem) minmax(12rem, 16rem);
+  gap: 0.85rem;
+  align-items: center;
+  padding: 0.85rem 0 0;
+  border-top: 1px solid var(--stream-border);
+}
+
+.decals-pick {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 12rem);
+}
+
+.decals-copy,
+.decals-actions,
+.decals-url,
+.decals-assign {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.decals-assign {
+  align-content: start;
+  gap: 0.75rem;
+  position: sticky;
+  top: 1rem;
+}
+
+.decals-assign h3 {
+  margin: 0;
+}
+
+.decals-thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0.7rem;
+  background: var(--stream-control);
+}
+
+.decals-empty {
+  display: grid;
+  place-items: center;
+  color: var(--stream-muted, #888);
+  font-size: 0.9rem;
+}
+
+.decals-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.decals-vehicles {
+  max-height: min(70vh, 36rem);
+  overflow: auto;
+  padding-right: 0.25rem;
+}
+
+.decals-vehicle {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.7rem 0.8rem;
+}
+
+.decals-vehicle.is-selected {
+  outline: 1px solid var(--stream-accent);
+}
+
+.decals-placements li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.decals-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.decals-filters button.is-selected {
+  outline: 1px solid var(--stream-accent);
+}
+
+.decals-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(8, 10, 16, 0.72);
+}
+
+.decals-dialog {
+  display: grid;
+  gap: 0.75rem;
+  width: min(26rem, 100%);
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1px solid var(--stream-border);
+  border-radius: 0.9rem;
+  background: var(--stream-panel);
+  color: var(--stream-text);
+}
+
+.decals-dialog h2 {
+  margin: 0;
+}
+
+.decals-dialog-preview {
+  width: min(100%, 10rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0.7rem;
+  background: var(--stream-control);
+}
+
+.decals-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.decals-preview {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.decals-preview-canvas {
+  width: 100%;
+  height: 28rem;
+  min-height: 22rem;
+  border: 1px solid var(--stream-border);
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: #12141c;
+}
+
+.decals-preview-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.decals select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: var(--stream-control);
+  border: 1px solid var(--stream-border);
+  border-radius: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  font: inherit;
+}
+
+@media (max-width: 900px) {
+  .decals-item,
+  .decals-layout,
+  .decals-create,
+  .decals-add {
+    grid-template-columns: 1fr;
+  }
+
+  .decals-assign {
+    position: static;
+    order: -1;
+  }
+
+  .decals-vehicles {
+    max-height: min(50vh, 24rem);
+  }
+}

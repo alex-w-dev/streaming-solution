@@ -10,7 +10,9 @@ function App() {
         <Link to="/tanks">Танки</Link>
         <Link to="/battle">Битва</Link>
         <Link to="/stream">Трансляция</Link>
+        <Link to="/stream/active">Активные стримы</Link>
         <Link to="/backgrounds">Фоны танков</Link>
+        <Link to="/decals">Декали</Link>
         <Link to="/damage-panel">Панель повреждений</Link>
       </nav>
       <Outlet />

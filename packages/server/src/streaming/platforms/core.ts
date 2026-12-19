@@ -114,10 +114,38 @@ export interface StreamPresence {
   url?: string;
 }
 
+export interface ActiveStreamSupports {
+  description: boolean;
+  tags: boolean;
+  category: boolean;
+  thumbnail: boolean;
+}
+
+export interface ActiveStreamDetails {
+  platform: OAuthPlatform;
+  connected: boolean;
+  live: boolean;
+  url?: string;
+  videoId?: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+  category?: string;
+  thumbnailUrl?: string;
+  message?: string;
+  supports: ActiveStreamSupports;
+}
+
+export interface CategoryOption {
+  id: string;
+  name: string;
+  type?: string;
+}
+
 export const labels = {
   youtube: 'YouTube',
   twitch: 'Twitch',
-  vk: 'VK Видео Live',
+  vk: 'VK Live',
 };
 
 const providers = {

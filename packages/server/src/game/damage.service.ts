@@ -25,6 +25,7 @@ export interface DamageSnapshot {
   name?: string;
   shortName?: string;
   playerName?: string;
+  clanTag?: string;
   health: number;
   maxHealth: number;
   damageDealt: number;
@@ -159,6 +160,7 @@ export function parseDamageEvent(
       : tag;
   const shortName = asLabel(value.shortName, 40) || name;
   const playerName = asLabel(value.playerName, 48);
+  const clanTag = asLabel(value.clanTag, 16).replace(/^\[/, '').replace(/\]$/, '');
   const damageDealt = asCount(value.damageDealt);
   const damageBlocked = asCount(value.damageBlocked);
   const damageAssist = asCount(value.damageAssist);
@@ -181,6 +183,7 @@ export function parseDamageEvent(
     name,
     shortName,
     playerName,
+    clanTag,
     health: Math.min(health, maxHealth),
     damageDealt,
     damageBlocked,

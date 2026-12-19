@@ -1,0 +1,6 @@
+<root>
+  <id>local.streaming_decals</id>
+  <version>1.0.0</version>
+  <name>Streaming decals</name>
+  <description>Локально вставляет картинки из панели стрима в слоты проекционных декалей танка без покупки в Exterior.</description>
+</root>

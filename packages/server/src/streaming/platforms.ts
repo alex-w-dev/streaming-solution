@@ -1,5 +1,7 @@
 import { ChatRing, type ChatMessage } from './platforms/chat';
 import {
+  type ActiveStreamDetails,
+  type CategoryOption,
   type Cover,
   type Ingest,
   isOAuth,
@@ -15,7 +17,13 @@ import { Twitch } from './platforms/twitch';
 import { VK } from './platforms/vk';
 import { YouTube } from './platforms/youtube';
 
-export type { ChatMessage, PlatformConnection, StreamPresence };
+export type {
+  ActiveStreamDetails,
+  CategoryOption,
+  ChatMessage,
+  PlatformConnection,
+  StreamPresence,
+};
 
 export class Platforms {
   private readonly oauth: OAuth;
@@ -77,6 +85,32 @@ export class Platforms {
     if (platform === 'youtube') return this.youtube.existing();
     if (platform === 'twitch') return this.twitch.existing();
     if (platform === 'vk') return this.vk.existing();
+    throw new PlatformError('Неизвестная площадка');
+  }
+
+  activeDetails(platform: string): Promise<ActiveStreamDetails> {
+    if (platform === 'youtube') return this.youtube.activeDetails();
+    if (platform === 'twitch') return this.twitch.activeDetails();
+    if (platform === 'vk') return this.vk.activeDetails();
+    throw new PlatformError('Неизвестная площадка');
+  }
+
+  listCategories(platform: string, query = ''): Promise<CategoryOption[]> {
+    if (platform === 'youtube') return this.youtube.listCategories(query);
+    if (platform === 'twitch') return this.twitch.listCategories(query);
+    if (platform === 'vk') return this.vk.listCategories(query);
+    throw new PlatformError('Неизвестная площадка');
+  }
+
+  async updateMetadata(
+    platform: string,
+    metadata: Metadata,
+    cover?: Cover,
+  ): Promise<void> {
+    if (platform === 'youtube')
+      return this.youtube.updateMetadata(metadata, cover);
+    if (platform === 'twitch') return this.twitch.updateMetadata(metadata);
+    if (platform === 'vk') return this.vk.updateMetadata(metadata);
     throw new PlatformError('Неизвестная площадка');
   }
 

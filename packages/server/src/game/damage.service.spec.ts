@@ -154,6 +154,7 @@ describe('damage pipeline', () => {
       parseDamageEvent({
         ...battle,
         playerName: 'САНЯ_В_ЗАСВЕТЕ',
+        clanTag: 'ЗАСВЕТ',
         shortName: 'Т-34',
         damageDealt: 1240,
         damageBlocked: 860,
@@ -161,6 +162,7 @@ describe('damage pipeline', () => {
       }),
     ).toMatchObject({
       playerName: 'САНЯ_В_ЗАСВЕТЕ',
+      clanTag: 'ЗАСВЕТ',
       shortName: 'Т-34',
       damageDealt: 1240,
       damageBlocked: 860,
@@ -184,5 +186,19 @@ describe('damage pipeline', () => {
     expect(png.subarray(0, 8)).toEqual(
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     );
+  });
+
+  it('keeps orange and red damage icons distinct from the normal sprite', async () => {
+    if (!existsSync(join(gameDirectory(), 'res', 'packages', 'gui-part1.pkg')))
+      return;
+    const directory = mkdtempSync(join(tmpdir(), 'damage-state-icon-'));
+    const normal = await extractDamageIcon('driver', directory);
+    const orange = await extractDamageIcon('driver_orange', directory);
+    const red = await extractDamageIcon('driver_red', directory);
+    const gunOrange = await extractDamageIcon('gun_orange', directory);
+    expect(normal && orange && red && gunOrange).toBeTruthy();
+    expect(readFileSync(orange as string).equals(readFileSync(normal as string))).toBe(false);
+    expect(readFileSync(red as string).equals(readFileSync(orange as string))).toBe(false);
+    expect(readFileSync(gunOrange as string).equals(readFileSync((await extractDamageIcon('gun', directory)) as string))).toBe(false);
   });
 });

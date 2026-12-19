@@ -105,6 +105,77 @@ async function ensureAtlas(directory: string, gameDir: string) {
   return { xmlPath, ddsPath };
 }
 
+const CREW_BASES = new Set(['commander', 'driver', 'gunner', 'loader', 'radioman']);
+
+async function cropSprite(
+  atlasPath: string,
+  sprite: AtlasSprite,
+  target: string,
+) {
+  const temp = `${target}.tmp.png`;
+  const code = await run(ffmpeg(), [
+    '-y',
+    '-i',
+    atlasPath,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    '-vf',
+    `crop=${sprite.width}:${sprite.height}:${sprite.x}:${sprite.y}`,
+    temp,
+  ]);
+  if (code !== 0 || !existsSync(temp)) return false;
+  renameSync(temp, target);
+  return true;
+}
+
+async function recolorOrangeToRed(source: string, target: string) {
+  const rawPath = `${target}.rgba`;
+  const decoded = await run(ffmpeg(), [
+    '-y',
+    '-i',
+    source,
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    rawPath,
+  ]);
+  if (decoded !== 0 || !existsSync(rawPath)) return false;
+  const pixels = readFileSync(rawPath);
+  for (let index = 0; index < pixels.length; index += 4) {
+    const red = pixels[index];
+    const green = pixels[index + 1];
+    const blue = pixels[index + 2];
+    if (pixels[index + 3] > 0 && red > 160 && green > 35 && red > green && green >= blue) {
+      pixels[index + 1] = 0;
+      pixels[index + 2] = 0;
+    }
+  }
+  writeFileSync(rawPath, pixels);
+  const temp = `${target}.tmp.png`;
+  const encoded = await run(ffmpeg(), [
+    '-y',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-s',
+    '46x40',
+    '-i',
+    rawPath,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    temp,
+  ]);
+  if (encoded !== 0 || !existsSync(temp)) return false;
+  renameSync(temp, target);
+  return true;
+}
+
 async function extractDamageIconNow(
   name: string,
   directory: string,
@@ -112,37 +183,28 @@ async function extractDamageIconNow(
 ) {
   const candidates = iconFallbacks(name);
   if (!candidates.length) return null;
-  for (const candidate of candidates) {
-    const cached = join(directory, `${candidate}.png`);
-    if (existsSync(cached)) return cached;
-  }
   const atlas = await ensureAtlas(directory, gameDir);
-  if (!atlas) return null;
-  const sprites = parseAtlas(readFileSync(atlas.xmlPath, 'utf8'));
+  const sprites = atlas ? parseAtlas(readFileSync(atlas.xmlPath, 'utf8')) : new Map<string, AtlasSprite>();
   for (const candidate of candidates) {
-    const sprite = sprites.get(candidate);
-    if (!sprite) continue;
     const cached = join(directory, `${candidate}.png`);
     if (existsSync(cached)) return cached;
-    const temp = join(directory, `${candidate}.tmp.png`);
-    try {
-      const code = await run(ffmpeg(), [
-        '-y',
-        '-i',
-        atlas.ddsPath,
-        '-frames:v',
-        '1',
-        '-update',
-        '1',
-        '-vf',
-        `crop=${sprite.width}:${sprite.height}:${sprite.x}:${sprite.y}`,
-        temp,
-      ]);
-      if (code !== 0 || !existsSync(temp)) continue;
-      renameSync(temp, cached);
-      return cached;
-    } catch {
-      continue;
+    const sprite = sprites.get(candidate);
+    if (sprite && atlas) {
+      try {
+        if (await cropSprite(atlas.ddsPath, sprite, cached)) return cached;
+      } catch {
+        continue;
+      }
+    }
+    const base = candidate.replace(/_red$/, '');
+    if (candidate.endsWith('_red') && CREW_BASES.has(base)) {
+      const orange = await extractDamageIconNow(`${base}_orange`, directory, gameDir);
+      if (!orange) continue;
+      try {
+        if (await recolorOrangeToRed(orange, cached)) return cached;
+      } catch {
+        continue;
+      }
     }
   }
   return null;
